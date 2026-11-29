@@ -578,6 +578,29 @@ impl Work {
         Request::Extra(Box::new(request))
     }
 
+    pub fn invalidate_saved_report(&mut self) {
+        if let Some(ExtraView::Report(report)) = self.report_return.as_deref_mut() {
+            report.invalidate();
+        }
+    }
+
+    pub fn refresh_visible_report(&mut self) -> Option<Request> {
+        if self.loading || self.saving {
+            return None;
+        }
+        let ExtraView::Report(report) = self.extra_mut()? else {
+            return None;
+        };
+        report
+            .refresh_if_stale()
+            .map(|request| Request::Extra(Box::new(request)))
+    }
+
+    fn close_extra(&mut self) -> Option<Request> {
+        self.view = self.report_return.take().map(View::Extra);
+        self.refresh_visible_report()
+    }
+
     pub fn open_accounts(&mut self) -> Request {
         self.view = Some(View::Extra(Box::new(ExtraView::Account(
             AccountView::default(),
@@ -685,16 +708,13 @@ impl Work {
                     {
                         return self.close_command_scope();
                     }
-                    self.view = self.report_return.take().map(View::Extra);
+                    return self.close_extra();
                 }
                 return None;
             }
             return match extra.key(key) {
                 Action::None => None,
-                Action::Close => {
-                    self.view = self.report_return.take().map(View::Extra);
-                    None
-                }
+                Action::Close => self.close_extra(),
                 Action::Back if matches!(extra.as_ref(), ExtraView::Commands(_)) => {
                     self.close_command_scope()
                 }

@@ -126,7 +126,8 @@ invitations for the active organization.
 
 In Reports, use `F` to set the date range and `G` to switch between project
 and task grouping. Enter opens History with the same dates and selected group
-across the organization. Esc returns to the report.
+across the organization. Esc returns to the report. Changes to entries in
+the drilldown are reflected in the report when you return.
 
 My week includes completed entries for the active member. It puts each entry's
 duration on the local calendar day when the entry started. When you change an
@@ -138,7 +139,8 @@ Press `:` in the dashboard and search by command or description. Open an
 action with Enter. Use Tab to move between fields and Space to toggle a flag.
 On supported entity fields, F2 opens a searchable list of names. For fields
 that accept multiple selections, use Tab in the list to mark items and Enter
-to apply them. IDs can still be entered directly.
+to apply them. Existing names and IDs are kept when you open the picker.
+When the form has a project filter, the task picker uses the same projects.
 For fields that accept several values, separate them with commas or enter a
 JSON array. Enter runs read-only actions and opens a confirmation for changes.
 Enable `dry-run` where available to preview the change.

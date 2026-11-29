@@ -40,6 +40,29 @@ impl Field {
     pub fn toggle(&self) -> bool {
         matches!(self.kind, Kind::Flag | Kind::Global)
     }
+
+    fn values(&self, value: &str) -> Result<Vec<String>, String> {
+        if value.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !self.multiple {
+            return Ok(vec![value.to_owned()]);
+        }
+        if value.trim_start().starts_with('[') {
+            return serde_json::from_str(value).map_err(|_| {
+                format!(
+                    "Enter comma-separated values or a JSON array for {}.",
+                    self.name
+                )
+            });
+        }
+        Ok(value
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -50,9 +73,22 @@ pub struct Spec {
     pub effect: Effect,
 }
 
+fn matching_choice<'a>(choices: &'a [Choice], value: &str) -> Option<&'a Choice> {
+    if let Some(exact) = choices.iter().find(|choice| choice.id == value) {
+        return Some(exact);
+    }
+    let name = value.to_lowercase();
+    let mut matches = choices
+        .iter()
+        .filter(|choice| choice.name.to_lowercase() == name);
+    let choice = matches.next()?;
+    matches.next().is_none().then_some(choice)
+}
+
 #[derive(Clone)]
 pub enum LookupTarget {
     Resource(&'static str),
+    ProjectTasks(Vec<String>),
     Invitations(Option<String>),
     Assignments(String),
 }
@@ -61,6 +97,7 @@ impl LookupTarget {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Resource(name) => name,
+            Self::ProjectTasks(_) => "tasks",
             Self::Invitations(_) => "invitations",
             Self::Assignments(_) => "project members",
         }
@@ -79,6 +116,26 @@ impl LookupTarget {
         }
         let mut choices: Vec<Choice> = match self {
             Self::Resource(name) => return backend.choices(name),
+            Self::ProjectTasks(projects) => {
+                let available = backend.choices("projects")?;
+                let ids = projects
+                    .iter()
+                    .map(|project| {
+                        matching_choice(&available, project)
+                            .map(|choice| choice.id.as_str())
+                            .ok_or_else(|| {
+                                format!("Choose an unambiguous project for {project:?}.")
+                            })
+                    })
+                    .collect::<Result<std::collections::HashSet<_>, _>>()?;
+                let mut tasks = backend.choices("tasks")?;
+                tasks.retain(|task| {
+                    task.project_id
+                        .as_deref()
+                        .is_some_and(|id| ids.contains(id))
+                });
+                return Ok(tasks);
+            }
             Self::Invitations(organization) => {
                 let scoped = organization.as_ref().map(|id| backend.for_organization(id));
                 let rows: Vec<Invitation> = scoped.as_ref().unwrap_or(backend).json(&[
@@ -136,6 +193,9 @@ pub struct Lookup {
     pub selection: usize,
     pub multiple: bool,
     pub checked: std::collections::HashSet<String>,
+    pub unresolved: Vec<String>,
+    initial: Vec<String>,
+    selection_changed: bool,
     pub error: Option<String>,
 }
 
@@ -150,25 +210,45 @@ impl Lookup {
             .collect()
     }
 
+    fn load(&mut self, choices: Vec<Choice>) {
+        for value in std::mem::take(&mut self.initial) {
+            if let Some(choice) = matching_choice(&choices, &value) {
+                if self.multiple {
+                    self.checked.insert(choice.id.clone());
+                } else if let Some(index) = choices.iter().position(|item| item.id == choice.id) {
+                    self.selection = index;
+                }
+            } else if self.multiple && !self.unresolved.contains(&value) {
+                self.unresolved.push(value);
+            }
+        }
+        self.options = choices;
+    }
+
     fn key(&mut self, key: KeyEvent) -> Option<Vec<Choice>> {
         match key.code {
             KeyCode::Up => self.selection = self.selection.saturating_sub(1),
             KeyCode::Down => {
                 self.selection = (self.selection + 1).min(self.filtered().len().saturating_sub(1))
             }
-            KeyCode::Tab if self.multiple => {
+            KeyCode::Tab if self.multiple && key.kind == KeyEventKind::Press => {
                 if let Some(id) = self
                     .filtered()
                     .get(self.selection)
                     .map(|choice| choice.id.clone())
                 {
+                    self.selection_changed = true;
                     if !self.checked.remove(&id) {
                         self.checked.insert(id);
                     }
                 }
             }
             KeyCode::Enter if key.kind == KeyEventKind::Press => {
-                if self.multiple && !self.checked.is_empty() {
+                if self.multiple
+                    && (self.selection_changed
+                        || !self.checked.is_empty()
+                        || !self.unresolved.is_empty())
+                {
                     return Some(
                         self.options
                             .iter()
@@ -357,21 +437,37 @@ impl Form {
         let Some(target) = self.lookup_target() else {
             return Action::None;
         };
-        let previous = &self.values[self.focused];
-        let checked = if self.spec.fields[self.focused].multiple {
-            serde_json::from_str::<Vec<String>>(previous)
-                .unwrap_or_else(|_| {
-                    previous
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .into_iter()
-                .collect()
+        let initial = match self.spec.fields[self.focused].values(&self.values[self.focused]) {
+            Ok(values) => values,
+            Err(error) => {
+                self.error = Some(error);
+                return Action::None;
+            }
+        };
+        let target = if matches!(target, LookupTarget::Resource("tasks"))
+            && matches!(
+                self.spec.fields[self.focused].name.as_str(),
+                "--task" | "--tasks"
+            ) {
+            let mut projects = Vec::new();
+            for (field, value) in self.spec.fields.iter().zip(&self.values) {
+                if matches!(field.name.as_str(), "--project" | "--projects") {
+                    match field.values(value) {
+                        Ok(values) => projects.extend(values),
+                        Err(error) => {
+                            self.error = Some(error);
+                            return Action::None;
+                        }
+                    }
+                }
+            }
+            if projects.is_empty() {
+                target
+            } else {
+                LookupTarget::ProjectTasks(projects)
+            }
         } else {
-            Default::default()
+            target
         };
         self.lookup = Some(Lookup {
             target: target.clone(),
@@ -380,22 +476,35 @@ impl Form {
             caret: 0,
             selection: 0,
             multiple: self.spec.fields[self.focused].multiple,
-            checked,
+            checked: Default::default(),
+            unresolved: Vec::new(),
+            initial,
+            selection_changed: false,
             error: None,
         });
         Action::Run(ExtraRequest::Lookup(target))
     }
 
-    fn apply_choice(&mut self, choices: Vec<Choice>) {
-        let ids: Vec<_> = choices.iter().map(|choice| choice.id.as_str()).collect();
-        let names: Vec<_> = choices.iter().map(|choice| choice.name.as_str()).collect();
+    fn apply_choice(&mut self, choices: Vec<Choice>, unresolved: Vec<String>) {
+        let ids: Vec<_> = choices
+            .iter()
+            .map(|choice| choice.id.as_str())
+            .chain(unresolved.iter().map(String::as_str))
+            .collect();
+        let names: Vec<_> = choices
+            .iter()
+            .map(|choice| choice.name.as_str())
+            .chain(unresolved.iter().map(String::as_str))
+            .collect();
         let multiple = self.spec.fields[self.focused].multiple;
-        self.values[self.focused] = if multiple {
+        self.values[self.focused] = if ids.is_empty() {
+            String::new()
+        } else if multiple {
             serde_json::json!(ids).to_string()
         } else {
             ids[0].to_owned()
         };
-        self.labels[self.focused] = Some(names.join(", "));
+        self.labels[self.focused] = (!names.is_empty()).then(|| names.join(", "));
         self.caret = self.values[self.focused].chars().count();
     }
 
@@ -445,23 +554,7 @@ impl Form {
                 }
                 Kind::Flag => options.push(field.name.clone()),
                 Kind::Option | Kind::Argument => {
-                    let parts = if !field.multiple {
-                        vec![value.clone()]
-                    } else if value.trim_start().starts_with('[') {
-                        serde_json::from_str::<Vec<String>>(value).map_err(|_| {
-                            format!(
-                                "Enter comma-separated values or a JSON array for {}.",
-                                field.name
-                            )
-                        })?
-                    } else {
-                        value
-                            .split(',')
-                            .map(str::trim)
-                            .filter(|item| !item.is_empty())
-                            .map(str::to_owned)
-                            .collect()
-                    };
+                    let parts = field.values(value)?;
                     if parts.is_empty() {
                         return Err(format!("Enter at least one value for {}.", field.name));
                     }
@@ -518,7 +611,8 @@ impl Form {
             if key.code == KeyCode::Esc {
                 self.lookup = None;
             } else if let Some(choices) = lookup.key(key) {
-                self.apply_choice(choices);
+                let unresolved = std::mem::take(&mut lookup.unresolved);
+                self.apply_choice(choices, unresolved);
                 self.lookup = None;
             }
             return Action::None;
@@ -698,12 +792,7 @@ impl Catalog {
     pub fn apply_lookup(&mut self, result: BackendResult<Vec<Choice>>) {
         if let Some(lookup) = self.form.as_mut().and_then(|form| form.lookup.as_mut()) {
             match result {
-                Ok(choices) => {
-                    lookup
-                        .checked
-                        .retain(|id| choices.iter().any(|choice| choice.id == *id));
-                    lookup.options = choices;
-                }
+                Ok(choices) => lookup.load(choices),
                 Err(error) => lookup.error = Some(error),
             }
         }

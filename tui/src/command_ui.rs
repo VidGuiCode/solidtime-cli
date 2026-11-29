@@ -401,7 +401,22 @@ fn draw_lookup(palette: &Palette, frame: &mut Frame, lookup: &Lookup, loading: b
         &[("↑↓", "Select"), ("Enter", "Choose"), ("Esc", "Back")]
     };
     let area = shortcut_footer(palette, frame, area, hints);
-    let [search, list] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
+    let [search, list, status] = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Min(1),
+        Constraint::Length(u16::from(lookup.multiple)),
+    ])
+    .areas(area);
+    if lookup.multiple && !loading && lookup.error.is_none() {
+        let mut note = format!("{} marked", lookup.checked.len());
+        if !lookup.unresolved.is_empty() {
+            note.push_str(&format!(" · {} typed values kept", lookup.unresolved.len()));
+        }
+        frame.render_widget(
+            Paragraph::new(note).style(Style::default().fg(palette.muted)),
+            status,
+        );
+    }
     frame.render_widget(
         Paragraph::new(Line::from(
             [Span::styled("Find  ", bold(palette.accent))]

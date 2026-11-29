@@ -137,10 +137,20 @@ pub struct Report {
     pub selection: usize,
     pub dates: Option<Dates>,
     pub error: Option<String>,
+    stale: bool,
 }
 
 impl Report {
+    pub fn invalidate(&mut self) {
+        self.stale = true;
+    }
+
+    pub fn refresh_if_stale(&mut self) -> Option<ExtraRequest> {
+        self.stale.then(|| self.refresh())
+    }
+
     pub fn refresh(&mut self) -> ExtraRequest {
+        self.stale = false;
         self.error = None;
         ExtraRequest::Report(self.criteria.clone())
     }
@@ -148,7 +158,11 @@ impl Report {
     pub fn apply(&mut self, result: BackendResult<Vec<Row>>) {
         match result {
             Ok(rows) => {
-                self.selection = self.selection.min(rows.len().saturating_sub(1));
+                self.selection = self
+                    .rows
+                    .get(self.selection)
+                    .and_then(|selected| rows.iter().position(|row| row.id == selected.id))
+                    .unwrap_or_else(|| self.selection.min(rows.len().saturating_sub(1)));
                 self.rows = rows;
             }
             Err(error) => {

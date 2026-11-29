@@ -12,6 +12,7 @@ import {
   PROJ_A,
   PROJ_B,
   TASK_1,
+  TASK_2,
 } from "../../tests/integration/mock-server.js";
 
 const run = promisify(execFile);
@@ -137,6 +138,7 @@ it("discards only the confirmed local timer without creating a time entry", asyn
       { send: "d" },
       { expect: "Discard local timer?" },
       { send: "\x1b" },
+      { absent: "Discard local timer?" },
       { send: "q" },
     ]);
     await expect(fs.stat(file)).resolves.toBeDefined();
@@ -782,5 +784,158 @@ it("filters entries using named members and multiple named tasks", async () => {
           url.searchParams.getAll("task_ids[]").length === 2,
       );
     expect(search?.searchParams.getAll("task_ids[]")).toContain(TASK_1);
+  });
+}, 40000);
+
+it("refreshes a dated report after a deletion in its History drilldown", async () => {
+  await withDashboard(async ({ cli, terminal, server }) => {
+    const id = await createBooking(cli, "Report stale total fixture", 15, PROJ_B);
+    await terminal([
+      { expect: "Synced" },
+      { send: "v" },
+      { expect: "› Website Redesign" },
+      { send: "f" },
+      { expect: "YYYY-MM-DD" },
+      { send: "2026-01-15\t2026-01-15\r" },
+      { expect: "2026-01-15 through 2026-01-15" },
+      { expect: "Total · 01:00:00" },
+      { send: "\r" },
+      { expect: "Report stale total fixture" },
+      { expect: "1 loaded" },
+      { send: "d" },
+      { expect: "Delete time entry?" },
+      { send: "\r" },
+      { expect: "No matching completed entries." },
+      { send: "\x1b" },
+      { expect: "2026-01-15 through 2026-01-15" },
+      { expect: "No time entries in this period." },
+      { send: "\x1b" },
+      { absent: "Reports" },
+      { send: "q" },
+    ]);
+    const { entries, requests } = await server.getState();
+    expect(entries.some((entry) => entry.id === id)).toBe(false);
+    const reportCalls = requests
+      .map(({ url }) => new URL(url, "http://127.0.0.1"))
+      .filter(
+        (url) =>
+          url.pathname.endsWith("/time-entries") &&
+          url.searchParams.has("start") &&
+          !url.searchParams.has("project_ids[]") &&
+          !url.searchParams.has("member_id"),
+      );
+    expect(reportCalls).toHaveLength(2);
+  });
+}, 40000);
+
+it("preserves a manually entered task name when adding another via F2", async () => {
+  await withDashboard(async ({ terminal, server }) => {
+    await terminal([
+      { expect: "Synced" },
+      { send: ":" },
+      { expect: "account list" },
+      { send: "time-entry list\r" },
+      { expect: "Enter Run" },
+      { send: "\t\t\t\t\t\tDesign\x1bOQ" },
+      { expect: "Choose tasks" },
+      { expect: "› Code review" },
+      { send: "Implement" },
+      { expect: "› Implement feature X" },
+      { send: "\t" },
+      { expect: "◆ Implement feature X" },
+      { send: "\r" },
+      { expect: "Enter Run" },
+      { expect: "Implement feature X" },
+      { send: "\r" },
+      { expect: "Result · time-entry list" },
+      { send: "\x1b" },
+      { expect: "Enter Run" },
+      { send: "\x1b" },
+      { expect: "Find" },
+      { send: "\x1b" },
+      { absent: "Enter Open" },
+      { send: "q" },
+    ]);
+    const { requests } = await server.getState();
+    const query = requests
+      .map(({ url }) => new URL(url, "http://127.0.0.1"))
+      .find((url) => url.searchParams.getAll("task_ids[]").length > 0);
+    expect(query?.searchParams.getAll("task_ids[]")).toEqual([TASK_1, TASK_2]);
+  });
+}, 40000);
+
+it("clears an optional multi-value filter after explicitly unmarking its last task", async () => {
+  await withDashboard(async ({ terminal, server }) => {
+    await terminal([
+      { expect: "Synced" },
+      { send: ":" },
+      { expect: "account list" },
+      { send: "time-entry list\r" },
+      { expect: "Enter Run" },
+      { send: "\t\t\t\t\t\t\x1bOQ" },
+      { expect: "Choose tasks" },
+      { expect: "› Code review" },
+      { send: "Design" },
+      { expect: "› Design" },
+      { send: "\t" },
+      { expect: "◆ Design" },
+      { send: "\r" },
+      { expect: "Enter Run" },
+      { expect: "Design" },
+      { send: "\x1bOQ" },
+      { expect: "Choose tasks" },
+      { expect: "✓ Design" },
+      { send: "Design" },
+      { expect: "◆ Design" },
+      { send: "\t" },
+      { expect: "› Design" },
+      { send: "\r" },
+      { expect: "Enter Run" },
+      { send: "\r" },
+      { expect: "Result · time-entry list" },
+      { send: "\x1b" },
+      { expect: "Enter Run" },
+      { send: "\x1b" },
+      { expect: "Find" },
+      { send: "\x1b" },
+      { absent: "Enter Open" },
+      { send: "q" },
+    ]);
+    const { requests } = await server.getState();
+    const listing = requests
+      .map(({ url }) => new URL(url, "http://127.0.0.1"))
+      .find(
+        (url) =>
+          url.pathname.endsWith("/time-entries") &&
+          url.searchParams.get("limit") === "50" &&
+          !url.searchParams.has("member_id"),
+      );
+    expect(listing).toBeDefined();
+    expect(listing?.searchParams.getAll("task_ids[]")).toEqual([]);
+  });
+}, 40000);
+
+it("limits the task picker to the selected project's tasks", async () => {
+  await withDashboard(async ({ terminal }) => {
+    await terminal([
+      { expect: "Synced" },
+      { send: ":" },
+      { expect: "account list" },
+      { send: "time-entry list\r" },
+      { expect: "Enter Run" },
+      { send: "\t\t\tWebsite Redesign\t\t\t\x1bOQ" },
+      { expect: "Choose tasks" },
+      { expect: "› Design" },
+      { absent: "Code review" },
+      { expect: "Implement feature X" },
+      { send: "\x1b" },
+      { absent: "Choose tasks" },
+      { expect: "Enter Run" },
+      { send: "\x1b" },
+      { expect: "Enter Open" },
+      { send: "\x1b" },
+      { absent: "Enter Open" },
+      { send: "q" },
+    ]);
   });
 }, 40000);

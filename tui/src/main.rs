@@ -242,6 +242,7 @@ fn run(
                     work.saving = false;
                     match result {
                         Ok(()) => {
+                            work.invalidate_saved_report();
                             app.activity.invalidate();
                             app.team.invalidate();
                             app.notice = Some((message.into(), false));
@@ -295,6 +296,7 @@ fn run(
                         },
                         ExtraUpdate::Removed(target, result) => match result {
                             Ok(()) => {
+                                work.invalidate_saved_report();
                                 app.activity.invalidate();
                                 app.team.invalidate();
                                 app.notice = Some((target.success().into(), false));
@@ -321,6 +323,7 @@ fn run(
                         }
                         ExtraUpdate::Executed(effect, result) => {
                             if result.is_ok() && effect != commands::Effect::Read {
+                                work.invalidate_saved_report();
                                 work.directory = None;
                                 if effect == commands::Effect::Context {
                                     app = App::new(app.theme);
@@ -340,6 +343,9 @@ fn run(
                         result => apply_extra_view(&mut app, &mut work, result),
                     }
                 }
+            }
+            if let Some(request) = work.refresh_visible_report() {
+                run_request(&mut work, &backend, &tx, request);
             }
         }
 
