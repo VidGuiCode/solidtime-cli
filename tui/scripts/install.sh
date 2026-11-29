@@ -48,7 +48,7 @@ fi
 
 if [ -n "$installed" ] &&
     cmp -s "$installed" "$root/solidtime-tui" &&
-    cmp -s "$(dirname -- "$installed")/.backend/source-commit" "$root/.backend/source-commit"; then
+    diff -qr "$(dirname -- "$installed")/.backend" "$root/.backend" >/dev/null; then
     printf '%s\n' "solidtime-tui $version is already installed at $launcher"
 else
     dest=$(mktemp -d "$prefix/lib/solidtime-tui/v$version.XXXXXX")

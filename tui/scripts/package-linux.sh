@@ -2,8 +2,7 @@
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
-cli_checkout=${1:-"$root/../solidtime-cli"}
-out=${2:-"$root/target/packages"}
+out=${1:-"$root/target/packages"}
 . "$root/scripts/package-common.sh"
 
 [ "$(uname -s)" = Linux ] || { printf '%s\n' "Build this package on Linux." >&2; exit 1; }
@@ -12,8 +11,6 @@ case "$arch" in
     x86_64|aarch64) ;;
     *) printf '%s\n' "Unsupported Linux build architecture." >&2; exit 1 ;;
 esac
-git -C "$cli_checkout" cat-file -e "$cli_commit^{commit}"
-cli_checkout=$(CDPATH='' cd -- "$cli_checkout" && pwd -P)
 mkdir -p "$out"
 out=$(CDPATH='' cd -- "$out" && pwd -P)
 cd "$root"
@@ -37,5 +34,5 @@ trap 'rm -rf -- "$stage"' EXIT
 bundle="$stage/$name"
 mkdir -p "$bundle"
 install -m 755 "$binary" "$bundle/solidtime-tui"
-populate_bundle "$bundle" "$cli_checkout" "$version" "$platform" "$target"
+populate_bundle "$bundle" "$version" "$platform" "$target"
 archive_bundle "$stage" "$name" "$out"

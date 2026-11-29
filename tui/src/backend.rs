@@ -167,7 +167,7 @@ impl Backend {
         {
             Ok(backend)
         } else {
-            Err("Incompatible Solidtime CLI. Run scripts/setup-backend.sh or set SOLIDTIME_TUI_CLI.".into())
+            Err("Incompatible Solidtime CLI. See tui/README.md for running from a checkout, or set SOLIDTIME_TUI_CLI.".into())
         }
     }
 

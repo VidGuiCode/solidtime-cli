@@ -2,13 +2,10 @@
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
-cli_checkout=${1:-"$root/../solidtime-cli"}
-out=${2:-"$root/target/packages"}
+out=${1:-"$root/target/packages"}
 . "$root/scripts/package-common.sh"
 
 [ "$(uname -s)" = Darwin ] || { printf '%s\n' "Build this package on macOS." >&2; exit 1; }
-git -C "$cli_checkout" cat-file -e "$cli_commit^{commit}"
-cli_checkout=$(CDPATH='' cd -- "$cli_checkout" && pwd -P)
 mkdir -p "$out"
 out=$(CDPATH='' cd -- "$out" && pwd -P)
 cd "$root"
@@ -39,5 +36,5 @@ case "$(xcrun lipo -archs "$bundle/solidtime-tui")" in
     "arm64 x86_64"|"x86_64 arm64") ;;
     *) printf '%s\n' "The release must contain Apple Silicon and Intel slices." >&2; exit 1 ;;
 esac
-populate_bundle "$bundle" "$cli_checkout" "$version" macos-universal aarch64-apple-darwin x86_64-apple-darwin
+populate_bundle "$bundle" "$version" macos-universal aarch64-apple-darwin x86_64-apple-darwin
 archive_bundle "$stage" "$name" "$out"

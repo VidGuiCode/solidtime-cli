@@ -1,29 +1,19 @@
 #!/bin/sh
 # Shared staging and archive layout for release packages.
 
-cli_commit=85b144615de9ca0e99bbac9f7eeb8041d889024c
-
 populate_bundle() (
     bundle=$1
-    cli_checkout=$2
-    version=$3
-    platform=$4
-    shift 4
+    version=$2
+    platform=$3
+    shift 3
     stage=$(dirname -- "$bundle")
-    mkdir -p "$bundle/.backend" "$bundle/licenses"
+    mkdir -p "$bundle/licenses"
     install -m 755 scripts/install.sh "$bundle/install.sh"
     cp README.md "$bundle/"
     printf '%s\n' "$version" > "$bundle/VERSION"
     printf '%s\n' "$platform" > "$bundle/PLATFORM"
 
-    git -C "$cli_checkout" archive "$cli_commit" package.json package-lock.json LICENSE dist > "$stage/backend.tar"
-    tar -xf "$stage/backend.tar" -C "$bundle/.backend"
-    (
-        cd "$bundle/.backend"
-        npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefer-offline --logs-max=0
-        node dist/cli.js --version
-    )
-    printf '%s\n' "$cli_commit" > "$bundle/.backend/source-commit"
+    scripts/stage-backend.sh "$bundle/.backend"
     cp "$bundle/.backend/LICENSE" "$bundle/licenses/solidtime-cli.txt"
     cp "$bundle/.backend/node_modules/commander/LICENSE" "$bundle/licenses/commander.txt"
 

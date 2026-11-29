@@ -19,79 +19,39 @@ full width. Use `Page Up` and `Page Down` to scroll when needed. Press `G` to op
 Activity or `T` to browse current server timers and last completed entries for
 members in your active organization.
 
-## Install
+## Install an archive
 
-Download a platform archive from the repository's Releases page.
-Install [Node.js](https://nodejs.org/) 20.10 or later and make
-sure `node` is on your PATH.
+The TUI archives support Apple Silicon and Intel on macOS 12 or later, and
+Linux on `x86_64` and `aarch64`. Install Node.js 20.10 or later and make sure
+`node` is on your PATH. Extract the archive for your platform, then run
+`./install.sh` from the extracted directory.
 
-### macOS
+The installer adds `solidtime-tui` to `~/.local/bin` and stores its files in
+`~/.local/lib/solidtime-tui`. Set `SOLIDTIME_TUI_PREFIX` to an absolute path
+to use a different prefix. The archive includes the CLI built from this
+repository, and both commands use the same account and timer files.
+If you already use `solidtime`, launch the TUI with your existing account.
+To set up an account, run `solidtime login` or `solidtime-tui --login`.
 
-The universal archive supports Apple Silicon and Intel on macOS 12 or later.
+The macOS binary uses an ad-hoc signature. You can also run from source.
 
-```sh
-tar -xzf solidtime-tui-v0.2.2-macos-universal.tar.gz
-./solidtime-tui-v0.2.2-macos-universal/install.sh
-solidtime-tui
-```
-
-The macOS binary uses an ad-hoc signature. If macOS blocks the downloaded
-binary, use **Build from source** below.
-
-### Linux
-
-Choose the archive for your architecture. Run `uname -m` to check.
-
-```sh
-archive="solidtime-tui-v0.2.2-linux-$(uname -m)"
-tar -xzf "$archive.tar.gz"
-"./$archive/install.sh"
-solidtime-tui
-```
-
-The release offers statically linked binaries for `x86_64` and `aarch64`.
-
-### Launcher and login
-
-The installer adds `solidtime-tui` to `~/.local/bin` and installs its files under
-`~/.local/lib/solidtime-tui`. If the shell cannot find the command, add
-`$HOME/.local/bin` to its PATH or run `~/.local/bin/solidtime-tui` directly.
-Set `SOLIDTIME_TUI_PREFIX` before running the installer to use a different
-absolute install prefix.
-
-The archive includes the compatible Solidtime CLI. It uses the same stored
-account and timer files as the CLI. Use this command to set up an account.
-
-```sh
-solidtime-tui --login
-```
-
-## Build from source
+## Run from source
 
 Use Rust 1.88 or later with Cargo, and Node.js 20.10 or later with npm.
-Run these commands from the TUI checkout.
+From the repository root:
 
 ```sh
-git clone https://github.com/VidGuiCode/solidtime-cli.git ../solidtime-cli
-git -C ../solidtime-cli checkout --detach 85b144615de9ca0e99bbac9f7eeb8041d889024c
-./scripts/setup-backend.sh ../solidtime-cli
-cargo build --release --locked
-./target/release/solidtime-tui
+npm ci
+npm run build
+SOLIDTIME_TUI_CLI="$PWD/tui/scripts/checkout-cli.sh" \
+  cargo run --release --locked --manifest-path tui/Cargo.toml
 ```
 
-If you already installed a compatible executable, you can also point the TUI
-to that executable.
-
-```sh
-SOLIDTIME_TUI_CLI=/absolute/path/to/solidtime ./target/release/solidtime-tui
-```
-
-The [Solidtime CLI](https://github.com/VidGuiCode/solidtime-cli) must provide
-`te`, `track`, `project`, `task`, `member`, `discover`, `account`, `org`, and `where`.
-Each release archive uses CLI v0.2.0 at
-[commit `85b1446`](https://github.com/VidGuiCode/solidtime-cli/commit/85b144615de9ca0e99bbac9f7eeb8041d889024c).
-See the [CLI README](https://github.com/VidGuiCode/solidtime-cli#readme)
-for login options and supported commands.
+The checkout launcher uses the root CLI build. Run `npm run build` again
+after editing the TypeScript CLI. For a standalone TUI binary,
+`SOLIDTIME_TUI_CLI` can point to a compatible CLI executable. By default,
+the TUI uses its bundled CLI when available and falls back to `solidtime`
+on PATH.
 
 ## Keyboard shortcuts
 
@@ -218,40 +178,47 @@ been submitted to Solidtime.
 
 ## Development
 
+From the repository root, install npm dependencies and run both suites.
+
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
+npm ci
+npm test
+./tui/scripts/check.sh
 ```
 
-The repository contains the Rust source, the Cargo lockfile, and the CLI setup
-script. Cargo output and the local CLI copy are ignored by Git.
+The TUI check needs Rust with rustfmt and Clippy, and Python 3. It runs the
+Rust checks, stages the CLI from the checkout in the same layout as the release
+archive, and drives the dashboard in a pseudoterminal. The integration test
+uses a temporary account and timer store and the CLI suite's mock server.
+
+The CLI follows the `upstream/main` history. Keep TUI changes under `tui/`
+and run both suites when updating the integration branch from upstream. The
+TUI version comes from `tui/Cargo.toml`.
 
 ### Build a macOS archive
 
-On macOS, install the Xcode command-line tools and Python 3. Add both Rust
-targets, then run the package script with the path to the Solidtime CLI
-checkout.
+On macOS, install the Xcode command-line tools and Python 3. From the
+repository root:
 
 ```sh
+npm ci
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-./scripts/package-macos.sh ../solidtime-cli
+./tui/scripts/package-macos.sh
 ```
-
-The script builds both architectures and writes the archive and SHA-256
-checksum to `target/packages`.
 
 ### Build a Linux archive
 
 Run this on Linux for the architecture you want to package. Use a musl-capable
 linker and install Git, Node.js with npm, Python 3, and GNU binutils for
 `readelf`. Alpine Linux with Rust and the `build-base` package provides a
-native musl toolchain.
+native musl toolchain. From the repository root:
 
 ```sh
+npm ci
 rustup target add "$(uname -m)-unknown-linux-musl"
-./scripts/package-linux.sh ../solidtime-cli
+./tui/scripts/package-linux.sh
 ```
 
-The script verifies static linking and writes the architecture-specific archive
-and SHA-256 checksum to `target/packages`.
+Both scripts build the CLI from the current checkout using its lockfile. The
+archive and SHA-256 checksum go to `tui/target/packages` by default. Pass an
+output directory as the first argument to write them elsewhere.
