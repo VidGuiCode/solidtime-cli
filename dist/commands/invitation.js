@@ -45,7 +45,7 @@ export function createInvitationCommand() {
                 printJson({ dryRun: true, action: "invitation.create", body });
                 return;
             }
-            await client.post(`organizations/${org}/invitations`, body);
+            await client.postWithoutResponse(`organizations/${org}/invitations`, body);
             if (opts.json) {
                 printJson({ success: true, action: "invitation.create", email: opts.email });
                 return;
@@ -70,7 +70,7 @@ export function createInvitationCommand() {
                 printJson({ dryRun: true, action: "invitation.resend", id });
                 return;
             }
-            await client.post(`organizations/${org}/invitations/${id}/resend`, {});
+            await client.postWithoutResponse(`organizations/${org}/invitations/${id}/resend`, {});
             if (opts.json) {
                 printJson({ success: true, action: "resend", id });
                 return;

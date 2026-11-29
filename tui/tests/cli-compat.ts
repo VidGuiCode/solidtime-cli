@@ -447,6 +447,12 @@ it("changes an isolated account, organization, member, project assignment and in
     }[];
     expect(invites).toHaveLength(1);
     await dashboard.run("invitation resend", { id: invites[0].id });
+    expect(
+      (await fixture.server.getState()).requests.filter(
+        ({ method, url }) =>
+          method === "POST" && url.endsWith(`/invitations/${invites[0].id}/resend`),
+      ),
+    ).toHaveLength(1);
     await dashboard.run("invitation delete", { id: invites[0].id });
     expect(JSON.parse((await fixture.cli(["invitation", "list", "--json"])).stdout)).toEqual([]);
     const profiles = JSON.parse((await fixture.cli(["account", "list", "--json"])).stdout) as {

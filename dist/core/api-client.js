@@ -203,6 +203,12 @@ export class SolidtimeApiClient {
         }
         return res.json();
     }
+    async postWithoutResponse(path, body) {
+        await this.fetchWithRetry(path, {
+            method: "POST",
+            body: JSON.stringify(body),
+        });
+    }
     async put(path, body) {
         const res = await this.fetchWithRetry(path, {
             method: "PUT",

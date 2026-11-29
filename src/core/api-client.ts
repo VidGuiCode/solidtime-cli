@@ -267,6 +267,13 @@ export class SolidtimeApiClient {
     return res.json() as Promise<T>;
   }
 
+  async postWithoutResponse(path: string, body: unknown): Promise<void> {
+    await this.fetchWithRetry(path, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
   async put<T>(path: string, body: unknown): Promise<T> {
     const res = await this.fetchWithRetry(path, {
       method: "PUT",

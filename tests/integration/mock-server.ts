@@ -650,7 +650,11 @@ export class MockSolidtimeServer {
       }
       items.push(created);
       store.set(org.id, items);
-      this.json(res, 201, { data: created });
+      if (kind === "invitations") {
+        res.writeHead(204).end();
+      } else {
+        this.json(res, 201, { data: created });
+      }
       return;
     }
 
