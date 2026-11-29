@@ -8,6 +8,8 @@ mod dashboard;
 mod extra_backend;
 mod extra_ui;
 mod extras;
+mod report_ui;
+mod reports;
 mod settings;
 mod team;
 mod team_ui;
@@ -108,6 +110,7 @@ fn run_request(work: &mut Work, backend: &Backend, tx: &Sender<Update>, request:
 fn apply_extra_view(app: &mut App, work: &mut Work, update: ExtraUpdate) {
     match (work.extra_mut(), update) {
         (Some(ExtraView::History(view)), ExtraUpdate::History(result)) => view.apply(result),
+        (Some(ExtraView::Report(view)), ExtraUpdate::Report(result)) => view.apply(result),
         (Some(ExtraView::Account(view)), ExtraUpdate::Accounts(data)) => {
             app.context = data.current.clone();
             view.data = Some(data);
@@ -311,6 +314,11 @@ fn run(
                                 catalog.load(result);
                             }
                         }
+                        ExtraUpdate::Lookup(result) => {
+                            if let Some(ExtraView::Commands(catalog)) = work.extra_mut() {
+                                catalog.apply_lookup(result);
+                            }
+                        }
                         ExtraUpdate::Executed(effect, result) => {
                             if result.is_ok() && effect != commands::Effect::Read {
                                 work.directory = None;
@@ -324,6 +332,8 @@ fn run(
                                 refresh(&mut app, &backend, &tx, true);
                             }
                             if let Some(ExtraView::Commands(catalog)) = work.extra_mut() {
+                                catalog.changed |=
+                                    result.is_ok() && effect != commands::Effect::Read;
                                 catalog.finish(result);
                             }
                         }
@@ -522,7 +532,7 @@ fn run(
                 let command_submission = matches!(
                     work.extra_mut(),
                     Some(ExtraView::Commands(catalog))
-                        if catalog.form.is_some() && catalog.outcome.is_none()
+                        if catalog.form.as_ref().is_some_and(|form| form.lookup.is_none()) && catalog.outcome.is_none()
                 ) && (key.code == KeyCode::Enter
                     || (key.code == KeyCode::Char('s')
                         && key.modifiers.contains(KeyModifiers::CONTROL)));
@@ -618,6 +628,7 @@ fn run(
                     Some(work.open_accounts())
                 }
                 KeyCode::Char('p' | 'P') => Some(work.open_projects()),
+                KeyCode::Char('v' | 'V') => Some(work.open_report()),
                 KeyCode::Char('d' | 'D') => {
                     let target = if app.panel == Panel::Timers {
                         app.selected_timer()

@@ -526,6 +526,8 @@ pub enum Request {
 pub struct Work {
     pub view: Option<View>,
     history_return: Option<Box<ExtraView>>,
+    command_return: Option<Box<ExtraView>>,
+    report_return: Option<Box<ExtraView>>,
     pub directory: Option<Directory>,
     pub loading: bool,
     pub saving: bool,
@@ -550,7 +552,14 @@ impl Work {
     }
 
     pub fn open_history(&mut self) -> Request {
-        let mut history = History::default();
+        self.open_filtered_history(crate::extras::Filters::default())
+    }
+
+    fn open_filtered_history(&mut self, filters: crate::extras::Filters) -> Request {
+        let mut history = History {
+            filters,
+            ..History::default()
+        };
         let request = history.restart();
         self.view = Some(View::Extra(Box::new(ExtraView::History(history))));
         Request::Extra(Box::new(request))
@@ -560,6 +569,13 @@ impl Work {
         let mut history = History::default();
         history.begin_search();
         self.view = Some(View::Extra(Box::new(ExtraView::History(history))));
+    }
+
+    pub fn open_report(&mut self) -> Request {
+        let mut report = crate::reports::Report::default();
+        let request = report.refresh();
+        self.view = Some(View::Extra(Box::new(ExtraView::Report(report))));
+        Request::Extra(Box::new(request))
     }
 
     pub fn open_accounts(&mut self) -> Request {
@@ -581,6 +597,35 @@ impl Work {
             crate::commands::Catalog::default(),
         ))));
         Request::Extra(Box::new(ExtraRequest::Catalog))
+    }
+
+    fn open_command_scope(&mut self, scope: crate::commands::Scope) -> Request {
+        if let Some(View::Extra(previous)) = self.view.take() {
+            self.command_return = Some(previous);
+        }
+        self.view = Some(View::Extra(Box::new(ExtraView::Commands(
+            crate::commands::Catalog::scoped(scope),
+        ))));
+        Request::Extra(Box::new(ExtraRequest::Catalog))
+    }
+
+    fn close_command_scope(&mut self) -> Option<Request> {
+        let changed =
+            matches!(self.extra_mut(), Some(ExtraView::Commands(catalog)) if catalog.changed);
+        self.view = self.command_return.take().map(View::Extra);
+        if !changed {
+            return None;
+        }
+        let request = match self.extra_mut()? {
+            ExtraView::History(history) => history.restart(),
+            ExtraView::Projects(projects) => match &projects.detail {
+                Some(detail) => ExtraRequest::Project(detail.project.id.clone()),
+                None => ExtraRequest::Projects,
+            },
+            ExtraView::Account(_) => ExtraRequest::Accounts,
+            _ => return None,
+        };
+        Some(Request::Extra(Box::new(request)))
     }
 
     pub fn open_removal(&mut self, target: crate::extras::Removal) {
@@ -629,17 +674,38 @@ impl Work {
         if let Some(View::Extra(extra)) = self.view.as_mut() {
             if self.loading {
                 if key.code == KeyCode::Esc {
-                    self.view = None;
+                    if let ExtraView::Commands(catalog) = extra.as_mut() {
+                        if let Some(form) = catalog.form.as_mut() {
+                            if form.lookup.take().is_some() {
+                                return None;
+                            }
+                        }
+                    }
+                    if matches!(extra.as_ref(), ExtraView::Commands(catalog) if catalog.scope.is_some())
+                    {
+                        return self.close_command_scope();
+                    }
+                    self.view = self.report_return.take().map(View::Extra);
                 }
                 return None;
             }
             return match extra.key(key) {
                 Action::None => None,
                 Action::Close => {
-                    self.view = None;
+                    self.view = self.report_return.take().map(View::Extra);
                     None
                 }
+                Action::Back if matches!(extra.as_ref(), ExtraView::Commands(_)) => {
+                    self.close_command_scope()
+                }
                 Action::Back => self.resume_history(false),
+                Action::Scope(scope) => Some(self.open_command_scope(scope)),
+                Action::DrillDown(filters) => {
+                    if let Some(View::Extra(report)) = self.view.take() {
+                        self.report_return = Some(report);
+                    }
+                    Some(self.open_filtered_history(*filters))
+                }
                 Action::Remove(target) => {
                     if let Some(View::Extra(extra)) = self.view.take() {
                         self.history_return = Some(extra);

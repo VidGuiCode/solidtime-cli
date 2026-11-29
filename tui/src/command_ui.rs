@@ -1,7 +1,8 @@
 use crate::{
-    commands::{Catalog, Form},
+    app::display_text,
+    commands::{Catalog, Form, Lookup, Scope},
     theme::Palette,
-    ui::{bold, overlay, panel, shortcut_footer},
+    ui::{bold, duration, overlay, panel, shortcut_footer},
     work_ui::edit_line,
 };
 use ratatui::{
@@ -13,12 +14,23 @@ use ratatui::{
 };
 
 pub fn draw(palette: &Palette, frame: &mut Frame, catalog: &Catalog, working: bool, syncing: bool) {
-    let name = catalog.form.as_ref().map(|form| form.spec.path.join(" "));
+    if let Some(lookup) = catalog.form.as_ref().and_then(|form| form.lookup.as_ref()) {
+        draw_lookup(palette, frame, lookup, working);
+        return;
+    }
+    let name = catalog.form.as_ref().map(|form| {
+        catalog
+            .shortcut(&form.spec)
+            .map_or_else(|| form.spec.path.join(" "), |item| item.label.to_owned())
+    });
     let title = match (&catalog.outcome, &name) {
         (Some(outcome), Some(name)) if outcome.failed => format!("Action failed · {name}"),
         (Some(_), Some(name)) => format!("Result · {name}"),
         (None, Some(name)) => name.clone(),
-        _ => "Actions".into(),
+        _ => catalog
+            .scope
+            .as_ref()
+            .map_or_else(|| "Actions".into(), |scope| display_text(&scope.title)),
     };
     let area = overlay(frame, panel(palette, &title, true), 108, 34);
 
@@ -57,7 +69,25 @@ pub fn draw(palette: &Palette, frame: &mut Frame, catalog: &Catalog, working: bo
             area,
         );
     } else if let Some(form) = &catalog.form {
-        draw_form(palette, frame, area, form, working, syncing);
+        if let Some(scope) = catalog
+            .scope
+            .as_ref()
+            .filter(|scope| form.confirming && !scope.entries.is_empty())
+        {
+            draw_batch_review(palette, frame, area, form, scope, working || syncing);
+        } else {
+            let context = catalog
+                .scope
+                .as_ref()
+                .filter(|scope| scope.entries.is_empty())
+                .map(|scope| {
+                    catalog
+                        .shortcut(&form.spec)
+                        .and_then(|item| item.target.as_deref())
+                        .unwrap_or(&scope.title)
+                });
+            draw_form(palette, frame, area, form, working, syncing, context);
+        }
     } else {
         draw_list(palette, frame, area, catalog, working);
     }
@@ -105,7 +135,9 @@ fn draw_list(palette: &Palette, frame: &mut Frame, area: Rect, catalog: &Catalog
         .take(visible)
         .map(|(index, spec)| {
             let focused = index == catalog.selection;
-            let name = spec.path.join(" ");
+            let name = catalog
+                .shortcut(spec)
+                .map_or_else(|| spec.path.join(" "), |item| item.label.to_owned());
             let mut parts = vec![Span::styled(
                 format!("{} {name}", if focused { "›" } else { " " }),
                 bold(if focused {
@@ -137,11 +169,19 @@ fn draw_form(
     form: &Form,
     working: bool,
     syncing: bool,
+    context: Option<&str>,
 ) {
     let hints: &[(&str, &str)] = if syncing || working {
         &[("Tab", "Next field"), ("Esc", "Back")]
     } else if form.confirming {
         &[("Enter", "Confirm"), ("Esc", "Back")]
+    } else if form.lookup_target().is_some() {
+        &[
+            ("Tab", "Next field"),
+            ("F2", "Choose by name"),
+            ("Enter", "Run"),
+            ("Esc", "Back"),
+        ]
     } else {
         &[
             ("Tab", "Next field"),
@@ -158,32 +198,36 @@ fn draw_form(
     ])
     .areas(area);
 
-    frame.render_widget(
-        Paragraph::new(if form.confirming {
+    let mut heading = vec![Line::styled(
+        if form.confirming {
             "Run this action and apply changes?"
         } else {
             &form.spec.description
-        })
-        .wrap(Wrap { trim: true })
-        .style(Style::default().fg(if form.confirming {
+        },
+        Style::default().fg(if form.confirming {
             palette.red
         } else {
             palette.muted
-        })),
-        intro,
-    );
+        }),
+    )];
+    if let Some(context) = context {
+        heading.push(Line::styled(display_text(context), bold(palette.accent)));
+    }
+    frame.render_widget(Paragraph::new(heading).wrap(Wrap { trim: true }), intro);
     let visible = usize::from(rows.height);
-    let first = form.focused.saturating_sub(visible.saturating_sub(1));
+    let focus = form
+        .visible_fields()
+        .position(|index| index == form.focused)
+        .unwrap_or(0);
+    let first = focus.saturating_sub(visible.saturating_sub(1));
     let label_width = (rows.width / 2).min(40);
     let lines: Vec<_> = form
-        .spec
-        .fields
-        .iter()
-        .zip(&form.values)
-        .enumerate()
+        .visible_fields()
         .skip(first)
         .take(visible)
-        .map(|(index, (field, value))| {
+        .map(|index| {
+            let field = &form.spec.fields[index];
+            let value = &form.values[index];
             let focused = index == form.focused && !form.confirming;
             let marker = if field.required { "*" } else { "" };
             let name = format!("{}{marker}", field.name.trim_start_matches("--"));
@@ -204,6 +248,8 @@ fn draw_form(
                 parts.push(Span::raw("•".repeat(value.chars().count())));
             } else if field.toggle() {
                 parts.push(Span::raw(if value.is_empty() { "[ ]" } else { "[✓]" }));
+            } else if let Some(label) = &form.labels[index] {
+                parts.push(Span::raw(display_text(label)));
             } else if focused {
                 parts.extend(edit_line(
                     palette,
@@ -229,7 +275,11 @@ fn draw_form(
         String::from("Waiting for dashboard sync…")
     } else if let Some(error) = &form.error {
         error.clone()
-    } else if let Some(field) = form.spec.fields.get(form.focused) {
+    } else if let Some(field) = form
+        .visible_fields()
+        .find(|index| *index == form.focused)
+        .map(|i| &form.spec.fields[i])
+    {
         if field.multiple {
             format!("{} · Use commas or a JSON array.", field.help)
         } else {
@@ -248,4 +298,180 @@ fn draw_form(
             })),
         status,
     );
+}
+
+fn draw_batch_review(
+    palette: &Palette,
+    frame: &mut Frame,
+    area: Rect,
+    form: &Form,
+    scope: &Scope,
+    busy: bool,
+) {
+    let hints: &[(&str, &str)] = if busy {
+        &[("Esc", "Back")]
+    } else {
+        &[("↑↓", "Scroll"), ("Enter", "Confirm"), ("Esc", "Back")]
+    };
+    let area = shortcut_footer(palette, frame, area, hints);
+    let [summary, list] = Layout::vertical([Constraint::Length(4), Constraint::Min(1)]).areas(area);
+    let total: u64 = scope.entries.iter().map(|entry| entry.duration()).sum();
+    let changes: Vec<_> = form
+        .visible_fields()
+        .filter_map(|i| {
+            let field = &form.spec.fields[i];
+            let value = &form.values[i];
+            if value.is_empty() || matches!(field.name.as_str(), "--json" | "--compact") {
+                return None;
+            }
+            Some(if field.toggle() {
+                display_text(field.name.trim_start_matches("--"))
+            } else {
+                format!(
+                    "{} · {}",
+                    field.name.trim_start_matches("--"),
+                    display_text(form.labels[i].as_deref().unwrap_or(value))
+                )
+            })
+        })
+        .collect();
+    let state = if busy {
+        "Working…"
+    } else if scope.shortcuts[0].path.ends_with(&["bulk-delete"]) {
+        "Permanently delete the selected entries?"
+    } else {
+        "Apply these changes to the selected entries?"
+    };
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::styled(state, bold(palette.accent)),
+            Line::raw(format!(
+                "{} selected · {} total",
+                scope.entries.len(),
+                duration(total)
+            )),
+            Line::raw(changes.join("  /  ")),
+        ])
+        .wrap(Wrap { trim: true }),
+        summary,
+    );
+
+    let visible = usize::from(list.height);
+    let first = form
+        .review_scroll
+        .min(scope.entries.len().saturating_sub(visible));
+    let entries: Vec<_> = scope
+        .entries
+        .iter()
+        .skip(first)
+        .take(visible)
+        .map(|entry| {
+            let description = entry.description.as_deref().unwrap_or_default();
+            Line::from(vec![
+                Span::styled(
+                    format!("{:>10}  ", duration(entry.duration())),
+                    Style::default().fg(palette.muted),
+                ),
+                Span::raw(if description.trim().is_empty() {
+                    "(no description)".into()
+                } else {
+                    display_text(description)
+                }),
+            ])
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(entries), list);
+}
+
+fn draw_lookup(palette: &Palette, frame: &mut Frame, lookup: &Lookup, loading: bool) {
+    let area = overlay(
+        frame,
+        panel(palette, &format!("Choose {}", lookup.target.title()), true),
+        76,
+        24,
+    );
+    let hints: &[(&str, &str)] = if lookup.multiple {
+        &[
+            ("↑↓", "Select"),
+            ("Tab", "Mark"),
+            ("Enter", "Use selection"),
+            ("Esc", "Back"),
+        ]
+    } else {
+        &[("↑↓", "Select"), ("Enter", "Choose"), ("Esc", "Back")]
+    };
+    let area = shortcut_footer(palette, frame, area, hints);
+    let [search, list] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
+    frame.render_widget(
+        Paragraph::new(Line::from(
+            [Span::styled("Find  ", bold(palette.accent))]
+                .into_iter()
+                .chain(edit_line(
+                    palette,
+                    &lookup.query,
+                    lookup.caret,
+                    search.width.saturating_sub(6),
+                ))
+                .collect::<Vec<_>>(),
+        )),
+        search,
+    );
+    let choices = lookup.filtered();
+    if loading || lookup.error.is_some() || choices.is_empty() {
+        let message = if loading {
+            "Loading choices…"
+        } else {
+            lookup.error.as_deref().unwrap_or("No matching choices.")
+        };
+        frame.render_widget(Paragraph::new(message).wrap(Wrap { trim: true }), list);
+        return;
+    }
+
+    let visible = usize::from(list.height);
+    let first = lookup.selection.saturating_sub(visible.saturating_sub(1));
+    let lines: Vec<_> = choices
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(visible)
+        .map(|(index, choice)| {
+            let focused = index == lookup.selection;
+            let marked = lookup.checked.contains(&choice.id);
+            let marker = match (focused, marked) {
+                (true, true) => "◆",
+                (true, false) => "›",
+                (false, true) => "✓",
+                _ => " ",
+            };
+            let mut label = format!("{marker} {}", display_text(&choice.name));
+            if choices
+                .iter()
+                .filter(|other| other.name.eq_ignore_ascii_case(&choice.name))
+                .count()
+                > 1
+            {
+                label.push_str(&format!(
+                    " · {}",
+                    choice
+                        .id
+                        .chars()
+                        .rev()
+                        .take(8)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect::<String>()
+                ));
+            }
+            Line::styled(
+                label,
+                if focused {
+                    bold(palette.accent).bg(palette.highlight)
+                } else {
+                    Style::default().fg(palette.text)
+                },
+            )
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), list);
 }

@@ -86,6 +86,7 @@ on PATH.
 | `H` | Browse History. Use `/` to search, `F` to filter, and `L` to load older pages |
 | `A` | Switch accounts or organizations. Use `Tab` to switch lists and `Enter` to apply |
 | `P` | Browse projects and their tasks |
+| `V` | Open Reports |
 | `:` | Find and run other Solidtime actions |
 | `Y` or `,` | Open Appearance settings |
 | `Ctrl+S` | Submit a form |
@@ -102,7 +103,10 @@ History fetches pages from the CLI and searches descriptions in the TUI. Press
 `L` to continue searching older pages. The filters accept an inclusive local
 date range, project, task, client, tag, and billing status. Use an exact name or
 ID for a project, task, client, or tag. In History, use `Enter` for details or
-`E` to edit a completed entry. Use `D` to review a deletion.
+`E` to edit a completed entry. Press Space to mark individual rows across
+loaded pages, `B` to edit the marked entries, or `D` to review deletion. The
+review shows descriptions, durations and the total before any entries change.
+A new search, filter or reload clears the selection.
 
 For a custom stop time, enter `HH:MM` for today, a local `YYYY-MM-DD HH:MM`
 date and time, or an ISO timestamp with an offset. The end must be after the
@@ -115,7 +119,14 @@ information with switching disabled.
 In Projects, select a project and press `Enter` to see its tracked time and
 tasks. Press `N` to add a task, `E` to edit the name or estimate, or `Space` to
 review a task status change. Press `Enter` to confirm or `Esc` to cancel.
-Estimates accept values such as `90m` or `1h30m`.
+Estimates accept values such as `90m` or `1h30m`. Press `M` in Projects
+to manage the selected project and its members. In project details, that menu
+also moves the selected task. Press `M` in Accounts to manage settings and
+invitations for the active organization.
+
+In Reports, use `F` to set the date range and `G` to switch between project
+and task grouping. Enter opens History with the same dates and selected group
+across the organization. Esc returns to the report.
 
 My week includes completed entries for the active member. It puts each entry's
 duration on the local calendar day when the entry started. When you change an
@@ -125,6 +136,9 @@ existing entry's tags, the CLI requires at least one tag in the replacement list
 
 Press `:` in the dashboard and search by command or description. Open an
 action with Enter. Use Tab to move between fields and Space to toggle a flag.
+On supported entity fields, F2 opens a searchable list of names. For fields
+that accept multiple selections, use Tab in the list to mark items and Enter
+to apply them. IDs can still be entered directly.
 For fields that accept several values, separate them with commas or enter a
 JSON array. Enter runs read-only actions and opens a confirmation for changes.
 Enable `dry-run` where available to preview the change.

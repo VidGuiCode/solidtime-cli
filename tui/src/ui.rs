@@ -530,6 +530,8 @@ fn draw_status(
         Span::raw(" Settings"),
         Span::styled("  :", bold(palette.text)),
         Span::raw(" Actions"),
+        Span::styled("  V", bold(palette.text)),
+        Span::raw(" Report"),
     ]);
     let hint_width = keys.width - if scrollable { 12 } else { 0 };
     if hint_width >= 83 {

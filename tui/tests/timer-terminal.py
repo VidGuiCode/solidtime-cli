@@ -115,10 +115,23 @@ def drive_terminal(steps, *command):
                 return
         position = match + len(marker)
 
+    def expect_absent(text):
+        while text in screen.text():
+            try:
+                chunk = read_terminal()
+            except TimeoutError as error:
+                raise TimeoutError(f"Timed out waiting for {text!r} to disappear") from error
+            if not chunk:
+                raise RuntimeError(f"Dashboard closed while {text!r} was visible")
+            transcript.extend(chunk)
+            screen.feed(chunk)
+
     try:
         for step in steps:
             if "expect" in step:
                 expect(step["expect"])
+            elif "absent" in step:
+                expect_absent(step["absent"])
             else:
                 os.write(terminal, step["send"].encode())
                 if step["send"] == "\x1b":

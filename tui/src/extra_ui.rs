@@ -24,7 +24,7 @@ pub fn draw(
     view: &ExtraView,
 ) {
     let (title, width, height) = match view {
-        ExtraView::Commands(_) => return,
+        ExtraView::Commands(_) | ExtraView::Report(_) => return,
         ExtraView::Removal(target) => (target.title(), 70, 12),
         ExtraView::History(history) if history.form.is_some() => ("History filters", 76, 15),
         ExtraView::History(_) => ("History", 118, 40),
@@ -63,7 +63,7 @@ pub fn draw(
     };
     let area = overlay(frame, panel(palette, title, true), width, height);
     match view {
-        ExtraView::Commands(_) => {}
+        ExtraView::Commands(_) | ExtraView::Report(_) => {}
         ExtraView::Removal(target) => {
             let content = shortcut_footer(
                 palette,
@@ -117,12 +117,21 @@ fn history_screen(
         .iter()
         .enumerate()
         .filter_map(|(idx, label)| {
+            if history.filters.scope_label.is_some() && matches!(idx, 2 | 3) {
+                return None;
+            }
             let value = history.filters.value(idx);
             (!value.is_empty() && !(idx == FILTER_FIELDS.len() - 1 && value == "Any"))
                 .then(|| format!("{label} {value}"))
         })
         .collect::<Vec<_>>();
-    let criteria_label = if active.is_empty() {
+    let criteria_label = if let Some(label) = &history.filters.scope_label {
+        format!(
+            "{} · All members  {}",
+            display_text(label),
+            active.join("  ·  ")
+        )
+    } else if active.is_empty() {
         "All dates and projects".to_owned()
     } else {
         active.join("  ·  ")
@@ -134,6 +143,8 @@ fn history_screen(
             ("/", "Search"),
             ("F", "Filters"),
             ("Enter", "Details"),
+            ("Space", "Mark"),
+            ("B/D", "Edit/Delete"),
             ("Esc", "Back"),
         ]
     } else {
@@ -142,6 +153,8 @@ fn history_screen(
             ("F", "Filters"),
             ("Enter", "Details"),
             ("E", "Edit"),
+            ("Space", "Mark"),
+            ("B", "Edit marked"),
             ("D", "Delete"),
             ("X", "Reset"),
             ("Esc", "Back"),
@@ -202,7 +215,12 @@ fn history_screen(
         .take(visible)
         .map(|(idx, entry)| {
             let date = entry.start.with_timezone(&Local);
-            let marker = if idx == history.selection { "›" } else { " " };
+            let marker = match (idx == history.selection, history.marked.contains(&entry.id)) {
+                (true, true) => "◆",
+                (true, false) => "›",
+                (false, true) => "✓",
+                _ => " ",
+            };
             let date = date.format(if show_project { "%b %d %H:%M" } else { "%b %d" });
             let mut cells = vec![
                 Cell::from(format!("{marker} {date}")).style(Style::default().fg(palette.muted)),
@@ -271,7 +289,15 @@ fn history_screen(
         message(
             frame,
             status,
-            &format!("{} loaded{hint}", history.entries.len()),
+            &format!(
+                "{} loaded{}{hint}",
+                history.entries.len(),
+                if history.marked.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {} marked", history.marked.len())
+                }
+            ),
             palette.muted,
         );
     }
@@ -323,12 +349,15 @@ fn filters(palette: &Palette, frame: &mut Frame, area: Rect, form: &FilterForm) 
 }
 
 fn account(palette: &Palette, frame: &mut Frame, area: Rect, view: &AccountView, work: &Work) {
-    let hints: &[(&str, &str)] = match &view.data {
-        Some(data) if data.switch_blocked => &[("Tab", "Switch list"), ("Esc", "Back")],
-        Some(_) => &[("Tab", "Switch list"), ("Enter", "Use"), ("Esc", "Back")],
-        None => &[("Esc", "Back")],
-    };
-    let area = shortcut_footer(palette, frame, area, hints);
+    let mut hints = vec![("Tab", "Switch list")];
+    if view.data.as_ref().is_some_and(|data| !data.switch_blocked) {
+        hints.push(("Enter", "Use"));
+    }
+    if view.managed_organization().is_some() {
+        hints.push(("M", "Manage"));
+    }
+    hints.push(("Esc", "Back"));
+    let area = shortcut_footer(palette, frame, area, &hints);
     let [head, list, note] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Min(1),
@@ -470,12 +499,14 @@ fn projects(palette: &Palette, frame: &mut Frame, area: Rect, view: &Projects, w
             ("N", "New"),
             ("E", "Edit"),
             ("Space", "Change status"),
+            ("M", "Manage"),
             ("Esc", "Back"),
         ],
         _ => &[
             ("↑↓", "Select"),
             ("Enter", "Open"),
             ("R", "Refresh"),
+            ("M", "Manage"),
             ("Esc", "Back"),
         ],
     };

@@ -1,6 +1,7 @@
 use crate::{
     backend::{Backend, BackendResult, Entry, Timer},
-    extra_backend::{Accounts, ContextSelection, Project, ProjectDetails, Task},
+    commands::{Scope, Shortcut},
+    extra_backend::{Accounts, ContextSelection, Organization, Project, ProjectDetails, Task},
     work::{edit_text, parse_date, DATE_INPUT},
 };
 use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone, Utc};
@@ -18,6 +19,10 @@ pub struct Filters {
     pub client: String,
     pub tag: String,
     pub billable: Option<bool>,
+    pub all_members: bool,
+    pub without_project: bool,
+    pub without_task: bool,
+    pub scope_label: Option<String>,
 }
 
 impl Filters {
@@ -101,6 +106,7 @@ pub struct History {
     pub filters: Filters,
     pub entries: Vec<Entry>,
     pub selection: usize,
+    pub marked: std::collections::HashSet<String>,
     pub next: Option<usize>,
     pub search: Option<(String, usize)>,
     pub form: Option<FilterForm>,
@@ -117,6 +123,7 @@ impl History {
 
     pub fn restart(&mut self) -> ExtraRequest {
         self.entries.clear();
+        self.marked.clear();
         self.selection = 0;
         self.next = None;
         self.fetch(0)
@@ -175,6 +182,17 @@ impl History {
             if key.code == KeyCode::Enter || save_key(key) {
                 match form.draft.date_range() {
                     Ok(_) => {
+                        if form.draft.project != self.filters.project
+                            || form.draft.task != self.filters.task
+                        {
+                            form.draft.scope_label = None;
+                        }
+                        if !form.draft.project.is_empty() {
+                            form.draft.without_project = false;
+                        }
+                        if !form.draft.task.is_empty() {
+                            form.draft.without_task = false;
+                        }
                         self.filters = form.draft.clone();
                         self.form = None;
                         return Action::Run(self.restart());
@@ -229,6 +247,27 @@ impl History {
                 }
             }
             KeyCode::Char('r' | 'R') => return Action::Run(self.restart()),
+            KeyCode::Char(' ') if key.kind == KeyEventKind::Press => {
+                if let Some(entry) = self.entries.get(self.selection) {
+                    if !self.marked.remove(&entry.id) {
+                        self.marked.insert(entry.id.clone());
+                    }
+                }
+            }
+            KeyCode::Char('b' | 'B' | 'd' | 'D')
+                if key.kind == KeyEventKind::Press && !self.marked.is_empty() =>
+            {
+                let selected = self
+                    .entries
+                    .iter()
+                    .filter(|entry| self.marked.contains(&entry.id))
+                    .cloned()
+                    .collect();
+                return Action::Scope(crate::commands::Scope::batch(
+                    selected,
+                    matches!(key.code, KeyCode::Char('d' | 'D')),
+                ));
+            }
             KeyCode::Char('d' | 'D') if key.kind == KeyEventKind::Press => {
                 if let Some(entry) = self.entries.get(self.selection) {
                     return Action::Remove(Removal::entry(entry));
@@ -267,6 +306,15 @@ pub struct AccountView {
 }
 
 impl AccountView {
+    pub fn managed_organization(&self) -> Option<&Organization> {
+        let orgs = self.data.as_ref()?.organizations.as_ref().ok()?;
+        if self.organization {
+            orgs.get(self.selection).filter(|org| org.active)
+        } else {
+            orgs.iter().find(|org| org.active)
+        }
+    }
+
     fn key(&mut self, key: KeyEvent) -> Action {
         if key.code == KeyCode::Esc {
             return Action::Close;
@@ -283,6 +331,28 @@ impl AccountView {
             KeyCode::Tab | KeyCode::BackTab => {
                 self.organization = !self.organization;
                 self.selection = 0;
+            }
+            KeyCode::Char('m' | 'M') if key.kind == KeyEventKind::Press => {
+                if let Some(active) = self.managed_organization() {
+                    return Action::Scope(Scope {
+                        title: format!("Manage {}", active.name),
+                        shortcuts: vec![
+                            Shortcut::new(&["organization", "show"], "Organization settings"),
+                            Shortcut::new(
+                                &["organization", "update"],
+                                "Edit organization settings",
+                            ),
+                            Shortcut::new(&["invitation", "list"], "List invitations"),
+                            Shortcut::new(&["invitation", "create"], "Send invitation"),
+                            Shortcut::new(&["invitation", "resend"], "Resend invitation"),
+                            Shortcut::new(&["invitation", "delete"], "Revoke invitation"),
+                        ],
+                        entries: Vec::new(),
+                        direct: false,
+                        project: None,
+                        organization: Some(active.id.clone()),
+                    });
+                }
             }
             KeyCode::Enter if !data.switch_blocked => {
                 let target = if self.organization {
@@ -411,6 +481,55 @@ pub struct Projects {
 }
 
 impl Projects {
+    fn management(&self) -> Scope {
+        let project = self
+            .detail
+            .as_ref()
+            .map(|detail| &detail.project)
+            .or_else(|| self.list.get(self.project_selection));
+        let task = self
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.tasks.get(self.task_selection));
+        let mut shortcuts = vec![Shortcut::new(&["project", "create"], "Create project")];
+        if let Some(project) = project {
+            shortcuts.extend([
+                Shortcut::new(&["project", "update"], "Edit project")
+                    .with("id", project.id.clone()),
+                Shortcut::new(&["project-member", "list"], "List project members")
+                    .with("--project", project.id.clone()),
+                Shortcut::new(&["project-member", "add"], "Add project member")
+                    .with("--project", project.id.clone()),
+                Shortcut::new(&["project-member", "update"], "Edit project member"),
+                Shortcut::new(&["project-member", "remove"], "Remove project member"),
+            ]);
+            if self.detail.is_none() {
+                shortcuts.push(
+                    Shortcut::new(&["project", "delete"], "Delete project")
+                        .with("id", project.id.clone()),
+                );
+            }
+        }
+        if let Some(task) = task {
+            let mut move_task = Shortcut::new(&["task", "update"], "Move selected task")
+                .with("id", task.id.clone());
+            move_task.only = Some(&["--project"]);
+            move_task.target = Some(format!("Task · {}", task.name));
+            shortcuts.push(move_task);
+        }
+        Scope {
+            title: project.map_or_else(
+                || "Manage projects".into(),
+                |project| format!("Manage {}", project.name),
+            ),
+            shortcuts,
+            entries: Vec::new(),
+            direct: false,
+            project: project.map(|project| project.id.clone()),
+            organization: None,
+        }
+    }
+
     fn key(&mut self, key: KeyEvent) -> Action {
         if let Some(task) = &self.status_confirmation {
             match key.code {
@@ -479,6 +598,10 @@ impl Projects {
                 }
             }
             return Action::None;
+        }
+
+        if matches!(key.code, KeyCode::Char('m' | 'M')) && key.kind == KeyEventKind::Press {
+            return Action::Scope(self.management());
         }
 
         if let Some(detail) = self.detail.as_ref() {
@@ -628,6 +751,7 @@ pub enum ExtraView {
     StopAt(StopAt),
     Removal(Removal),
     Commands(crate::commands::Catalog),
+    Report(crate::reports::Report),
 }
 
 impl ExtraView {
@@ -639,6 +763,7 @@ impl ExtraView {
             Self::StopAt(v) => v.key(key),
             Self::Removal(v) => v.key(key),
             Self::Commands(v) => v.key(key),
+            Self::Report(v) => v.key(key),
         }
     }
 }
@@ -647,6 +772,8 @@ pub enum Action {
     None,
     Close,
     Back,
+    Scope(crate::commands::Scope),
+    DrillDown(Box<Filters>),
     Remove(Removal),
     Run(ExtraRequest),
     Entry(Box<Entry>, bool),
@@ -662,6 +789,8 @@ pub enum ExtraRequest {
     Stop(Timer, DateTime<Utc>),
     Remove(Removal),
     Catalog,
+    Report(crate::reports::Criteria),
+    Lookup(crate::commands::LookupTarget),
     Execute(crate::commands::Invocation),
 }
 
@@ -687,8 +816,22 @@ impl ExtraRequest {
             Self::Project(id) => ExtraUpdate::Project(backend.project_details(&id)),
             Self::SaveTask(id, task) => ExtraUpdate::Task(backend.save_task(&id, &task)),
             Self::Catalog => ExtraUpdate::Catalog(backend.command_catalog()),
+            Self::Report(criteria) => {
+                ExtraUpdate::Report(crate::reports::fetch(backend, &criteria))
+            }
+            Self::Lookup(target) => ExtraUpdate::Lookup(target.load(backend)),
             Self::Execute(command) => {
-                ExtraUpdate::Executed(command.effect, backend.execute_command(&command.args))
+                let scoped = command
+                    .organization
+                    .as_ref()
+                    .map(|id| backend.for_organization(id));
+                ExtraUpdate::Executed(
+                    command.effect,
+                    scoped
+                        .as_ref()
+                        .unwrap_or(backend)
+                        .execute_command(&command.args),
+                )
             }
             Self::Remove(target) => {
                 let (group, command) = target.command();
@@ -722,6 +865,8 @@ pub enum ExtraUpdate {
     Stopped(Timer, BackendResult<()>),
     Removed(Removal, BackendResult<()>),
     Catalog(BackendResult<Vec<crate::commands::Spec>>),
+    Report(BackendResult<Vec<crate::reports::Row>>),
+    Lookup(BackendResult<Vec<crate::backend::Choice>>),
     Executed(crate::commands::Effect, BackendResult<String>),
 }
 
@@ -766,6 +911,33 @@ mod tests {
             matches!(view.key(key(KeyCode::Enter)), Action::Run(ExtraRequest::SaveTask(project, task))
             if project == "project" && task.done && task.original.as_ref().unwrap().id == "task")
         );
+    }
+
+    #[test]
+    fn history_marks_survive_loading_more_and_clear_on_reload() {
+        let entry = |id: &str| -> Entry {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "start": "2026-01-01T08:00:00Z",
+                "end": "2026-01-01T09:00:00Z",
+            }))
+            .unwrap()
+        };
+        let mut history = History::default();
+        history.apply(Ok(HistoryPage {
+            entries: vec![entry("a")],
+            next: Some(50),
+        }));
+        history.key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+        assert!(history.marked.contains("a"));
+        history.apply(Ok(HistoryPage {
+            entries: vec![entry("b")],
+            next: None,
+        }));
+        assert!(history.marked.contains("a"));
+        assert!(!history.marked.contains("b"));
+        history.restart();
+        assert!(history.marked.is_empty());
     }
 
     #[test]

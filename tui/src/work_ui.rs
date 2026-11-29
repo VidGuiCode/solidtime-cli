@@ -30,6 +30,9 @@ pub fn draw(frame: &mut Frame, app: &App, work: &Work, working_color: Color) -> 
                 work.loading || work.saving,
                 app.refreshing || app.activity.loading || app.team.loading,
             ),
+            crate::extras::ExtraView::Report(report) => {
+                crate::report_ui::draw(palette, frame, report, work.loading)
+            }
             _ => crate::extra_ui::draw(palette, frame, &app.projects, work, extra),
         }
         return None;

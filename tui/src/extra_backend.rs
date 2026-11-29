@@ -149,10 +149,13 @@ impl Backend {
     pub fn history(&self, filters: &Filters, mut offset: usize) -> BackendResult<HistoryPage> {
         const PAGE: usize = 50;
         let needle = filters.search.trim().to_lowercase();
-        let mut args: Vec<String> = ["--no-interactive", "te", "list", "--mine", "--json"]
+        let mut args: Vec<String> = ["--no-interactive", "te", "list", "--json"]
             .into_iter()
             .map(str::to_owned)
             .collect();
+        if !filters.all_members {
+            args.push("--mine".into());
+        }
         for (flag, value) in [
             ("project", filters.project.trim()),
             ("tasks", filters.task.trim()),
@@ -198,7 +201,12 @@ impl Backend {
 
         let mut entries = Vec::new();
         // Bound work per page request even if a text search has no matches.
-        let page_budget = if needle.is_empty() { 1 } else { 4 };
+        let page_budget = if needle.is_empty() && !filters.without_project && !filters.without_task
+        {
+            1
+        } else {
+            4
+        };
         let mut first_ids = std::collections::HashSet::new();
         for _ in 0..page_budget {
             *args.last_mut().unwrap() = format!("--offset={offset}");
@@ -212,6 +220,8 @@ impl Backend {
             }
             entries.extend(page.into_iter().filter(|entry| {
                 entry.end.is_some()
+                    && (!filters.without_project || entry.project_id.is_none())
+                    && (!filters.without_task || entry.task_id.is_none())
                     && (needle.is_empty()
                         || entry
                             .description

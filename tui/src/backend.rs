@@ -73,7 +73,7 @@ struct LocalTrack {
     label: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Choice {
     pub id: String,
     pub name: String,
@@ -122,6 +122,7 @@ pub struct RecentPage {
 pub struct Backend {
     program: OsString,
     entry_point: Option<PathBuf>,
+    organization: Option<String>,
 }
 
 impl Backend {
@@ -130,6 +131,7 @@ impl Backend {
             return Self::validate(Self {
                 program,
                 entry_point: None,
+                organization: None,
             });
         }
 
@@ -146,10 +148,12 @@ impl Backend {
             Some(path) => Self {
                 program: "node".into(),
                 entry_point: Some(path),
+                organization: None,
             },
             None => Self {
                 program: "solidtime".into(),
                 entry_point: None,
+                organization: None,
             },
         })
     }
@@ -171,9 +175,19 @@ impl Backend {
         }
     }
 
+    pub(crate) fn for_organization(&self, organization: &str) -> Self {
+        Self {
+            organization: Some(organization.to_owned()),
+            ..self.clone()
+        }
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         let mut process = Command::new(&self.program);
         process.args(&self.entry_point).args(args);
+        if let Some(organization) = &self.organization {
+            process.env("SOLIDTIME_ORGANIZATION", organization);
+        }
         process
     }
 
@@ -376,16 +390,17 @@ impl Backend {
         })
     }
 
+    pub(crate) fn choices(&self, group: &str) -> BackendResult<Vec<Choice>> {
+        let mut choices: Vec<Choice> = self.json(&["--no-interactive", "discover", group])?;
+        choices.sort_by_cached_key(|choice| (choice.name.to_lowercase(), choice.id.clone()));
+        Ok(choices)
+    }
+
     pub fn directory(&self) -> BackendResult<Directory> {
-        let load = |group| -> BackendResult<Vec<Choice>> {
-            let mut choices: Vec<Choice> = self.json(&["--no-interactive", "discover", group])?;
-            choices.sort_by_cached_key(|choice| choice.name.to_lowercase());
-            Ok(choices)
-        };
         Ok(Directory {
-            projects: load("projects")?,
-            tasks: load("tasks")?,
-            tags: load("tags")?,
+            projects: self.choices("projects")?,
+            tasks: self.choices("tasks")?,
+            tags: self.choices("tags")?,
         })
     }
 
