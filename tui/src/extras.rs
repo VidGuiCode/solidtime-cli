@@ -229,6 +229,11 @@ impl History {
                 }
             }
             KeyCode::Char('r' | 'R') => return Action::Run(self.restart()),
+            KeyCode::Char('d' | 'D') if key.kind == KeyEventKind::Press => {
+                if let Some(entry) = self.entries.get(self.selection) {
+                    return Action::Remove(Removal::entry(entry));
+                }
+            }
             KeyCode::Enter | KeyCode::Char('e' | 'E') => {
                 if let Some(entry) = self.entries.get(self.selection) {
                     return Action::Entry(Box::new(entry.clone()), key.code != KeyCode::Enter);
@@ -554,11 +559,75 @@ fn save_key(key: KeyEvent) -> bool {
     key.code == KeyCode::Char('s') && key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
+#[derive(Clone)]
+pub struct Removal {
+    pub id: String,
+    pub description: String,
+    pub local_timer: bool,
+    pub error: Option<String>,
+}
+
+impl Removal {
+    pub fn entry(entry: &Entry) -> Self {
+        Self {
+            id: entry.id.clone(),
+            description: entry.description.clone().unwrap_or_default(),
+            local_timer: false,
+            error: None,
+        }
+    }
+
+    pub fn timer(timer: &Timer) -> Self {
+        Self {
+            id: timer.key.id.clone(),
+            description: timer.description.clone(),
+            local_timer: true,
+            error: None,
+        }
+    }
+
+    pub fn title(&self) -> &'static str {
+        if self.local_timer {
+            "Discard local timer?"
+        } else {
+            "Delete time entry?"
+        }
+    }
+
+    pub fn success(&self) -> &'static str {
+        if self.local_timer {
+            "Local timer discarded"
+        } else {
+            "Time entry deleted"
+        }
+    }
+
+    pub fn command(&self) -> (&'static str, &'static str) {
+        if self.local_timer {
+            ("track", "cancel")
+        } else {
+            ("te", "delete")
+        }
+    }
+
+    fn key(&self, key: KeyEvent) -> Action {
+        match key.code {
+            KeyCode::Esc => Action::Back,
+            KeyCode::Enter if key.kind == KeyEventKind::Press => {
+                Action::Run(ExtraRequest::Remove(self.clone()))
+            }
+            _ => Action::None,
+        }
+    }
+}
+
 pub enum ExtraView {
     History(History),
     Account(AccountView),
     Projects(Projects),
     StopAt(StopAt),
+    Removal(Removal),
+    Commands(crate::commands::Catalog),
 }
 
 impl ExtraView {
@@ -568,6 +637,8 @@ impl ExtraView {
             Self::Account(v) => v.key(key),
             Self::Projects(v) => v.key(key),
             Self::StopAt(v) => v.key(key),
+            Self::Removal(v) => v.key(key),
+            Self::Commands(v) => v.key(key),
         }
     }
 }
@@ -575,6 +646,8 @@ impl ExtraView {
 pub enum Action {
     None,
     Close,
+    Back,
+    Remove(Removal),
     Run(ExtraRequest),
     Entry(Box<Entry>, bool),
 }
@@ -587,13 +660,19 @@ pub enum ExtraRequest {
     Project(String),
     SaveTask(String, Box<TaskEdit>),
     Stop(Timer, DateTime<Utc>),
+    Remove(Removal),
+    Catalog,
+    Execute(crate::commands::Invocation),
 }
 
 impl ExtraRequest {
     pub fn writes(&self) -> bool {
+        if let Self::Execute(command) = self {
+            return command.effect != crate::commands::Effect::Read;
+        }
         matches!(
             self,
-            Self::Switch(_) | Self::SaveTask(_, _) | Self::Stop(_, _)
+            Self::Switch(_) | Self::SaveTask(_, _) | Self::Stop(_, _) | Self::Remove(_)
         )
     }
 
@@ -607,6 +686,24 @@ impl ExtraRequest {
             Self::Projects => ExtraUpdate::Projects(backend.projects()),
             Self::Project(id) => ExtraUpdate::Project(backend.project_details(&id)),
             Self::SaveTask(id, task) => ExtraUpdate::Task(backend.save_task(&id, &task)),
+            Self::Catalog => ExtraUpdate::Catalog(backend.command_catalog()),
+            Self::Execute(command) => {
+                ExtraUpdate::Executed(command.effect, backend.execute_command(&command.args))
+            }
+            Self::Remove(target) => {
+                let (group, command) = target.command();
+                let result = backend
+                    .json::<serde_json::Value>(&[
+                        "--no-interactive",
+                        group,
+                        command,
+                        "--json",
+                        "--",
+                        &target.id,
+                    ])
+                    .map(|_| ());
+                ExtraUpdate::Removed(target, result)
+            }
             Self::Stop(timer, end) => {
                 let result = backend.stop_at(&timer, end);
                 ExtraUpdate::Stopped(timer, result)
@@ -623,6 +720,9 @@ pub enum ExtraUpdate {
     Project(BackendResult<ProjectDetails>),
     Task(BackendResult<Task>),
     Stopped(Timer, BackendResult<()>),
+    Removed(Removal, BackendResult<()>),
+    Catalog(BackendResult<Vec<crate::commands::Spec>>),
+    Executed(crate::commands::Effect, BackendResult<String>),
 }
 
 #[cfg(test)]

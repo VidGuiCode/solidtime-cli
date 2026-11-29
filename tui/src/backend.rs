@@ -223,6 +223,40 @@ impl Backend {
         Err(message.split_whitespace().collect::<Vec<_>>().join(" "))
     }
 
+    pub(crate) fn command_catalog(&self) -> BackendResult<Vec<crate::commands::Spec>> {
+        self.json(&["dashboard", "--action-schema"])
+    }
+
+    pub(crate) fn execute_command(&self, args: &[String]) -> BackendResult<String> {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let output = self.run(&args)?;
+        let clean = |bytes: &[u8]| {
+            String::from_utf8_lossy(bytes)
+                .chars()
+                .filter(|ch| *ch == '\n' || *ch == '\t' || !ch.is_control())
+                .collect::<String>()
+        };
+        let stdout = clean(&output.stdout);
+        let stderr = clean(&output.stderr);
+        let mut text = [stdout.trim_end(), stderr.trim_end()]
+            .into_iter()
+            .filter(|stream| !stream.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for token in args.iter().filter_map(|arg| arg.strip_prefix("--token=")) {
+            if !token.is_empty() {
+                text = text.replace(token, "[hidden]");
+            }
+        }
+        if output.status.success() {
+            Ok(text)
+        } else if text.is_empty() {
+            Err(format!("CLI exited with {}", output.status))
+        } else {
+            Err(text)
+        }
+    }
+
     pub fn snapshot(&self, load_projects: bool, recent: RecentCursor) -> Snapshot {
         // A single CLI subprocess at a time keeps peak memory low on each refresh.
         let local = self.local_timers();

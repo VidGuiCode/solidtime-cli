@@ -110,6 +110,9 @@ export class MockSolidtimeServer {
   private tags = new Map<string, MockNamed[]>();
   private clients = new Map<string, MockNamed[]>();
   private entries = new Map<string, MockEntry[]>();
+  private members = new Map<string, MockNamed[]>();
+  private invitations = new Map<string, MockNamed[]>();
+  private projectMembers = new Map<string, MockNamed[]>();
 
   constructor() {
     this.seed();
@@ -238,6 +241,38 @@ export class MockSolidtimeServer {
       [ORG_STRICT, []],
     ]);
     this.entries = new Map([[ORG_ACME, this.seedEntries()]]);
+    this.members = new Map([
+      [
+        ORG_ACME,
+        [
+          {
+            id: MEMBER_ACME,
+            user_id: USER_ID,
+            name: "Smoke Tester",
+            email: "smoke@example.com",
+            role: "owner",
+            is_placeholder: false,
+            billable_rate: null,
+          },
+        ],
+      ],
+      [
+        ORG_STRICT,
+        [
+          {
+            id: MEMBER_STRICT,
+            user_id: USER_ID,
+            name: "Smoke Tester",
+            email: "smoke@example.com",
+            role: "owner",
+            is_placeholder: false,
+            billable_rate: null,
+          },
+        ],
+      ],
+    ]);
+    this.invitations = new Map();
+    this.projectMembers = new Map();
   }
 
   private seedEntries(): MockEntry[] {
@@ -513,35 +548,26 @@ export class MockSolidtimeServer {
       }
     }
 
-    // organizations/:org/members
-    if (rest[0] === "members" && req.method === "GET") {
-      this.paginated(
+    if (rest[0] === "projects" && rest[2] === "project-members") {
+      this.routeNamedCollection(
+        req,
         res,
-        [
-          {
-            id: MEMBER_ACME,
-            user_id: USER_ID,
-            name: "Smoke Tester",
-            email: "smoke@example.com",
-            role: "owner",
-            is_placeholder: false,
-            billable_rate: null,
-          },
-        ],
-        1,
+        org,
+        "project-members",
+        rest.slice(3),
+        url,
+        body,
+        rest[1],
       );
       return;
     }
 
-    // organizations/:org/invitations
-    if (rest[0] === "invitations" && req.method === "GET") {
-      this.paginated(res, [], 1);
-      return;
-    }
-
-    // organizations/:org/projects/:id/project-members
-    if (rest[0] === "projects" && rest[2] === "project-members" && req.method === "GET") {
-      this.paginated(res, [], 1);
+    if (rest[0] === "invitations" && rest[2] === "resend" && req.method === "POST") {
+      if (this.invitations.get(org.id)?.some((invite) => invite.id === rest[1])) {
+        res.writeHead(204).end();
+      } else {
+        this.json(res, 404, { message: "Invitation not found (mock)" });
+      }
       return;
     }
 
@@ -549,7 +575,10 @@ export class MockSolidtimeServer {
       rest[0] === "projects" ||
       rest[0] === "tasks" ||
       rest[0] === "tags" ||
-      rest[0] === "clients"
+      rest[0] === "clients" ||
+      rest[0] === "members" ||
+      rest[0] === "invitations" ||
+      rest[0] === "project-members"
     ) {
       this.routeNamedCollection(req, res, org, rest[0], rest.slice(1), url, body);
       return;
@@ -570,6 +599,9 @@ export class MockSolidtimeServer {
     if (kind === "projects") return this.projects;
     if (kind === "tasks") return this.tasks;
     if (kind === "tags") return this.tags;
+    if (kind === "members") return this.members;
+    if (kind === "invitations") return this.invitations;
+    if (kind === "project-members") return this.projectMembers;
     return this.clients;
   }
 
@@ -581,13 +613,14 @@ export class MockSolidtimeServer {
     rest: string[],
     url: URL,
     body: Record<string, unknown>,
+    projectId?: string,
   ): void {
     const store = this.collectionKey(kind);
     const items = store.get(org.id) ?? [];
 
     if (rest.length === 0 && req.method === "GET") {
       const page = Number(url.searchParams.get("page") ?? "1");
-      let filtered = items;
+      let filtered = projectId ? items.filter((item) => item.project_id === projectId) : items;
       if (kind === "tasks" && url.searchParams.get("project_id")) {
         const pid = url.searchParams.get("project_id");
         filtered = items.filter((t) => t.project_id === pid);
@@ -597,12 +630,21 @@ export class MockSolidtimeServer {
     }
 
     if (rest.length === 0 && req.method === "POST") {
-      const name = body.name;
+      const name =
+        kind === "invitations"
+          ? body.email
+          : kind === "project-members"
+            ? body.member_id
+            : body.name;
       if (typeof name !== "string" || name.length === 0) {
         this.json(res, 422, { message: "The name field is required." });
         return;
       }
       const created: MockNamed = { id: crypto.randomUUID(), name, ...body };
+      if (projectId) {
+        created.project_id = projectId;
+        created.billable_rate ??= null;
+      }
       if (kind === "tasks") {
         created.project_id = body.project_id ?? null;
       }

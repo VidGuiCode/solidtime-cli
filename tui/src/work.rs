@@ -4,7 +4,7 @@ use crate::{
     extras::{AccountView, Action, ExtraRequest, ExtraView, History, Projects, StopAt},
 };
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::collections::HashMap;
 
 pub const DATE_INPUT: &str = "%Y-%m-%d %H:%M:%S";
@@ -576,6 +576,17 @@ impl Work {
         Request::Extra(Box::new(ExtraRequest::Projects))
     }
 
+    pub fn open_commands(&mut self) -> Request {
+        self.view = Some(View::Extra(Box::new(ExtraView::Commands(
+            crate::commands::Catalog::default(),
+        ))));
+        Request::Extra(Box::new(ExtraRequest::Catalog))
+    }
+
+    pub fn open_removal(&mut self, target: crate::extras::Removal) {
+        self.view = Some(View::Extra(Box::new(ExtraView::Removal(target))));
+    }
+
     pub fn open_stop_at(&mut self, timer: Timer) {
         self.view = Some(View::Extra(Box::new(ExtraView::StopAt(StopAt::new(timer)))));
     }
@@ -626,6 +637,14 @@ impl Work {
                 Action::None => None,
                 Action::Close => {
                     self.view = None;
+                    None
+                }
+                Action::Back => self.resume_history(false),
+                Action::Remove(target) => {
+                    if let Some(View::Extra(extra)) = self.view.take() {
+                        self.history_return = Some(extra);
+                    }
+                    self.open_removal(target);
                     None
                 }
                 Action::Run(request) => Some(Request::Extra(Box::new(request))),
@@ -690,6 +709,12 @@ impl Work {
                     }
                     KeyCode::Char('e' | 'E') if !self.loading => {
                         self.open_form(Mode::Edit(entry.clone()), Some(&entry))
+                    }
+                    KeyCode::Char('d' | 'D')
+                        if !self.loading && key.kind == KeyEventKind::Press =>
+                    {
+                        self.open_removal(crate::extras::Removal::entry(&entry));
+                        None
                     }
                     KeyCode::Up | KeyCode::PageUp => {
                         *scroll =

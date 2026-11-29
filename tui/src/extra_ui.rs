@@ -24,6 +24,8 @@ pub fn draw(
     view: &ExtraView,
 ) {
     let (title, width, height) = match view {
+        ExtraView::Commands(_) => return,
+        ExtraView::Removal(target) => (target.title(), 70, 12),
         ExtraView::History(history) if history.form.is_some() => ("History filters", 76, 15),
         ExtraView::History(_) => ("History", 118, 40),
         ExtraView::Account(_) => ("Account & organizations", 76, 23),
@@ -61,6 +63,35 @@ pub fn draw(
     };
     let area = overlay(frame, panel(palette, title, true), width, height);
     match view {
+        ExtraView::Commands(_) => {}
+        ExtraView::Removal(target) => {
+            let content = shortcut_footer(
+                palette,
+                frame,
+                area,
+                &[("Enter", "Confirm"), ("Esc", "Back")],
+            );
+            let message = if work.saving {
+                "Working…"
+            } else if let Some(error) = &target.error {
+                error
+            } else if target.local_timer {
+                "This timer will be discarded without recording time."
+            } else {
+                "This entry will be permanently deleted."
+            };
+            frame.render_widget(
+                Paragraph::new(vec![
+                    Line::styled(display_text(&target.description), bold(palette.text)),
+                    Line::raw(&target.id),
+                    Line::default(),
+                    Line::raw(message),
+                ])
+                .wrap(Wrap { trim: true })
+                .style(Style::default().fg(palette.muted)),
+                content,
+            );
+        }
         ExtraView::History(history) => match history.form.as_ref() {
             Some(form) => filters(palette, frame, area, form),
             None => history_screen(palette, frame, area, names, history, work.loading),
@@ -111,6 +142,7 @@ fn history_screen(
             ("F", "Filters"),
             ("Enter", "Details"),
             ("E", "Edit"),
+            ("D", "Delete"),
             ("X", "Reset"),
             ("Esc", "Back"),
         ]

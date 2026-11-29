@@ -426,6 +426,7 @@ fn draw_status(
             ("Pg↑↓", if compact { "" } else { "Scroll" }),
             ("Tab", ""),
             ("Y", "Settings"),
+            (":", if compact { "" } else { "Actions" }),
         ];
         if app.panel == Panel::Recent {
             hints.extend([
@@ -456,6 +457,7 @@ fn draw_status(
                 ("←→", "Pages"),
                 ("/", "Search"),
                 ("Y", "Settings"),
+                (":", "Actions"),
                 ("R", ""),
                 ("Q", ""),
             ],
@@ -479,7 +481,7 @@ fn draw_status(
         if show_stop {
             hints.push(Span::styled("S  ", bold(palette.red)));
         }
-        hints.push(Span::styled("R  Q", bold(palette.text)));
+        hints.push(Span::styled(":  R  Q", bold(palette.text)));
         frame.render_widget(
             Paragraph::new(Line::from(hints)).style(Style::default().fg(palette.muted)),
             keys,
@@ -501,6 +503,20 @@ fn draw_status(
     if show_stop {
         hints.extend([Span::styled("S", bold(palette.red)), Span::raw(" Stop ")]);
     }
+    if app.panel == Panel::Recent
+        || app
+            .selected_timer()
+            .is_some_and(|timer| timer.key.source == Source::Local)
+    {
+        hints.extend([
+            Span::styled("D", bold(palette.text)),
+            Span::raw(if app.panel == Panel::Recent {
+                " Delete "
+            } else {
+                " Discard "
+            }),
+        ]);
+    }
     hints.extend([
         Span::styled("R", bold(palette.text)),
         Span::raw(" Sync "),
@@ -512,6 +528,8 @@ fn draw_status(
         Span::raw(" Team"),
         Span::styled("  Y", bold(palette.text)),
         Span::raw(" Settings"),
+        Span::styled("  :", bold(palette.text)),
+        Span::raw(" Actions"),
     ]);
     let hint_width = keys.width - if scrollable { 12 } else { 0 };
     if hint_width >= 83 {

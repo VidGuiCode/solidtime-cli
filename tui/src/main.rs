@@ -2,6 +2,8 @@ mod activity;
 mod activity_ui;
 mod app;
 mod backend;
+mod command_ui;
+mod commands;
 mod dashboard;
 mod extra_backend;
 mod extra_ui;
@@ -16,11 +18,11 @@ mod work_ui;
 
 use activity::Activity;
 use app::{display_text, App, Panel};
-use backend::{Backend, BackendResult, Directory, RecentPage, Snapshot, Timer};
+use backend::{Backend, BackendResult, Directory, RecentPage, Snapshot, Source, Timer};
 use chrono::Local;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use dashboard::{Dashboard, DashboardLayout, Section};
-use extras::{ExtraUpdate, ExtraView};
+use extras::{ExtraUpdate, ExtraView, Removal};
 use ratatui::layout::Rect;
 use settings::ThemePicker;
 use std::{
@@ -288,6 +290,43 @@ fn run(
                                 }
                             }
                         },
+                        ExtraUpdate::Removed(target, result) => match result {
+                            Ok(()) => {
+                                app.activity.invalidate();
+                                app.team.invalidate();
+                                app.notice = Some((target.success().into(), false));
+                                if let Some(request) = work.resume_history(true) {
+                                    run_request(&mut work, &backend, &tx, request);
+                                }
+                                refresh(&mut app, &backend, &tx, false);
+                            }
+                            Err(error) => {
+                                if let Some(ExtraView::Removal(view)) = work.extra_mut() {
+                                    view.error = Some(error);
+                                }
+                            }
+                        },
+                        ExtraUpdate::Catalog(result) => {
+                            if let Some(ExtraView::Commands(catalog)) = work.extra_mut() {
+                                catalog.load(result);
+                            }
+                        }
+                        ExtraUpdate::Executed(effect, result) => {
+                            if result.is_ok() && effect != commands::Effect::Read {
+                                work.directory = None;
+                                if effect == commands::Effect::Context {
+                                    app = App::new(app.theme);
+                                    dashboard.scroll = 0;
+                                } else {
+                                    app.activity.invalidate();
+                                    app.team.invalidate();
+                                }
+                                refresh(&mut app, &backend, &tx, true);
+                            }
+                            if let Some(ExtraView::Commands(catalog)) = work.extra_mut() {
+                                catalog.finish(result);
+                            }
+                        }
                         result => apply_extra_view(&mut app, &mut work, result),
                     }
                 }
@@ -480,8 +519,19 @@ fn run(
                         _ => {}
                     }
                 }
-                if let Some(request) = work.key(key) {
-                    run_request(&mut work, &backend, &tx, request);
+                let command_submission = matches!(
+                    work.extra_mut(),
+                    Some(ExtraView::Commands(catalog))
+                        if catalog.form.is_some() && catalog.outcome.is_none()
+                ) && (key.code == KeyCode::Enter
+                    || (key.code == KeyCode::Char('s')
+                        && key.modifiers.contains(KeyModifiers::CONTROL)));
+                if !command_submission
+                    || !(app.refreshing || app.activity.loading || app.team.loading)
+                {
+                    if let Some(request) = work.key(key) {
+                        run_request(&mut work, &backend, &tx, request);
+                    }
                 }
             }
             continue;
@@ -529,6 +579,16 @@ fn run(
             });
             continue;
         }
+        if key.code == KeyCode::Char(':')
+            && key.kind == KeyEventKind::Press
+            && !app.stopping
+            && !work.loading
+            && usable_size(terminal)?
+        {
+            let request = work.open_commands();
+            run_request(&mut work, &backend, &tx, request);
+            continue;
+        }
         let ready = !app.refreshing && !app.stopping && !work.loading;
         if ready && key.kind == KeyEventKind::Press && usable_size(terminal)? {
             let selected = || {
@@ -558,6 +618,19 @@ fn run(
                     Some(work.open_accounts())
                 }
                 KeyCode::Char('p' | 'P') => Some(work.open_projects()),
+                KeyCode::Char('d' | 'D') => {
+                    let target = if app.panel == Panel::Timers {
+                        app.selected_timer()
+                            .filter(|timer| timer.key.source == Source::Local)
+                            .map(Removal::timer)
+                    } else {
+                        selected().map(Removal::entry)
+                    };
+                    if let Some(target) = target {
+                        work.open_removal(target);
+                    }
+                    None
+                }
                 KeyCode::Enter => selected().and_then(|entry| work.open_details(entry.clone())),
                 KeyCode::Char('e' | 'E') => selected()
                     .and_then(|entry| work.open_form(Mode::Edit(entry.clone()), Some(entry))),

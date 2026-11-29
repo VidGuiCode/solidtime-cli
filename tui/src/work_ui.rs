@@ -22,7 +22,16 @@ pub fn draw(frame: &mut Frame, app: &App, work: &Work, working_color: Color) -> 
         return None;
     }
     if let View::Extra(extra) = view {
-        crate::extra_ui::draw(palette, frame, &app.projects, work, extra);
+        match extra.as_ref() {
+            crate::extras::ExtraView::Commands(catalog) => crate::command_ui::draw(
+                palette,
+                frame,
+                catalog,
+                work.loading || work.saving,
+                app.refreshing || app.activity.loading || app.team.loading,
+            ),
+            _ => crate::extra_ui::draw(palette, frame, &app.projects, work, extra),
+        }
         return None;
     }
     if let View::Activity { selected, graph } = view {
@@ -321,6 +330,7 @@ fn draw_details(
         &[
             ("R", "Repeat"),
             ("E", "Edit"),
+            ("D", "Delete"),
             ("↑↓", "Scroll"),
             ("Esc", "Back"),
         ],

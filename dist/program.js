@@ -61,7 +61,7 @@ export function createProgram() {
     program.addCommand(createCompletionCommand(program));
     program.addCommand(createAccountCommand());
     program.addCommand(createWhereCommand());
-    program.addCommand(createDashboardCommand());
+    program.addCommand(createDashboardCommand(program));
     program.addCommand(createOrganizationCommand());
     program.addCommand(createDiscoverCommand());
     program.addCommand(createProjectCommand());

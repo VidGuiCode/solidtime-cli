@@ -1,26 +1,88 @@
 """Drive the timer actions in a real terminal without a display server."""
 
+import codecs
 import errno
 import fcntl
+import json
 import os
 import pty
+import re
 import select
 import signal
 import struct
 import sys
 import termios
 import time
+import unicodedata
 
 
-def stop_timer(description, *command):
+class Screen:
+    """Read the cursor-addressed character updates emitted by Ratatui."""
+
+    csi = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
+
+    def __init__(self, rows=35, columns=120):
+        self.rows, self.columns = rows, columns
+        self.clear()
+        self.pending = ""
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    def clear(self):
+        self.grid = [[" "] * self.columns for _ in range(self.rows)]
+        self.row = self.column = 0
+
+    def feed(self, data):
+        text = self.pending + self.decoder.decode(data)
+        self.pending = ""
+        i = 0
+        while i < len(text):
+            ch = text[i]
+            if ch == "\x1b":
+                match = self.csi.match(text, i)
+                if not match:
+                    if text[i:].startswith("\x1b[") or i + 1 == len(text):
+                        self.pending = text[i:]
+                        break
+                    i += 2
+                    continue
+                args, _, action = match.groups()
+                if action in ("H", "f"):
+                    row, col = (args.split(";") + ["", ""])[:2]
+                    self.row = min(int(row or "1") - 1, self.rows - 1)
+                    self.column = min(int(col or "1") - 1, self.columns - 1)
+                elif action == "J" and args in ("2", "3"):
+                    self.clear()
+                i = match.end()
+                continue
+            if ch == "\r":
+                self.column = 0
+            elif ch == "\n":
+                self.row = min(self.row + 1, self.rows - 1)
+            elif ch.isprintable() and self.column < self.columns:
+                if unicodedata.combining(ch) and self.column:
+                    self.grid[self.row][self.column - 1] += ch
+                else:
+                    self.grid[self.row][self.column] = ch
+                    self.column += 1
+                    if unicodedata.east_asian_width(ch) in ("W", "F") and self.column < self.columns:
+                        self.grid[self.row][self.column] = ""
+                        self.column += 1
+            i += 1
+
+    def text(self):
+        return "\n".join("".join(row).rstrip() for row in self.grid)
+
+
+def drive_terminal(steps, *command):
     pid, terminal = pty.fork()
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 35, 120, 0, 0))
         os.execv(command[0], command)
 
+    screen = Screen()
     transcript = bytearray()
     position = 0
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 25
 
     def read_terminal():
         remaining = deadline - time.monotonic()
@@ -36,29 +98,42 @@ def stop_timer(description, *command):
     def expect(text):
         nonlocal position
         marker = text.encode()
+        if text in screen.text():
+            position = len(transcript)
+            return
         while (match := transcript.find(marker, position)) < 0:
-            chunk = read_terminal()
+            try:
+                chunk = read_terminal()
+            except TimeoutError as error:
+                raise TimeoutError(f"Timed out waiting for {text!r}") from error
             if not chunk:
                 raise RuntimeError(f"Dashboard closed before showing {text!r}")
             transcript.extend(chunk)
+            screen.feed(chunk)
+            if text in screen.text():
+                position = len(transcript)
+                return
         position = match + len(marker)
 
     try:
-        expect(description)
-        os.write(terminal, b"s")
-        expect("Stop and log this timer now?")
-        os.write(terminal, b"\r")
-        expect("Stopped ·")
-        os.write(terminal, b"q")
+        for step in steps:
+            if "expect" in step:
+                expect(step["expect"])
+            else:
+                os.write(terminal, step["send"].encode())
+                if step["send"] == "\x1b":
+                    # Keep Escape separate from the next key instead of sending Alt+key.
+                    time.sleep(0.1)
 
         while chunk := read_terminal():
             transcript.extend(chunk)
+            screen.feed(chunk)
         _, status = os.waitpid(pid, 0)
         pid = 0
         if status != 0:
             raise RuntimeError(f"Dashboard exited with wait status {status}")
     except Exception:
-        print(repr(bytes(transcript[-2000:])), file=sys.stderr)
+        print(screen.text(), file=sys.stderr)
         raise
     finally:
         os.close(terminal)
@@ -71,4 +146,4 @@ def stop_timer(description, *command):
 
 
 if __name__ == "__main__":
-    stop_timer(*sys.argv[1:])
+    drive_terminal(json.loads(sys.argv[1]), *sys.argv[2:])

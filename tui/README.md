@@ -78,6 +78,7 @@ on PATH.
 | `Enter` in Recent entries | Open the selected entry |
 | `R` in Entry details | Copy that entry into a new timer form |
 | `E` | Edit the selected completed entry |
+| `D` | Review deletion of a completed entry or discard of a selected local timer |
 | `B` | Log a completed entry for past work |
 | `W` | Open My week. Use `←` and `→` to change the week |
 | `G` | Open Activity. Use the arrow keys to inspect a day, `Tab` to switch charts in compact terminals, and `R` to refresh |
@@ -85,6 +86,7 @@ on PATH.
 | `H` | Browse History. Use `/` to search, `F` to filter, and `L` to load older pages |
 | `A` | Switch accounts or organizations. Use `Tab` to switch lists and `Enter` to apply |
 | `P` | Browse projects and their tasks |
+| `:` | Find and run other Solidtime actions |
 | `Y` or `,` | Open Appearance settings |
 | `Ctrl+S` | Submit a form |
 | `R` on the main screen | Refresh data |
@@ -100,7 +102,7 @@ History fetches pages from the CLI and searches descriptions in the TUI. Press
 `L` to continue searching older pages. The filters accept an inclusive local
 date range, project, task, client, tag, and billing status. Use an exact name or
 ID for a project, task, client, or tag. In History, use `Enter` for details or
-`E` to edit a completed entry.
+`E` to edit a completed entry. Use `D` to review a deletion.
 
 For a custom stop time, enter `HH:MM` for today, a local `YYYY-MM-DD HH:MM`
 date and time, or an ISO timestamp with an offset. The end must be after the
@@ -118,6 +120,24 @@ Estimates accept values such as `90m` or `1h30m`.
 My week includes completed entries for the active member. It puts each entry's
 duration on the local calendar day when the entry started. When you change an
 existing entry's tags, the CLI requires at least one tag in the replacement list.
+
+## Actions
+
+Press `:` in the dashboard and search by command or description. Open an
+action with Enter. Use Tab to move between fields and Space to toggle a flag.
+For fields that accept several values, separate them with commas or enter a
+JSON array. Enter runs read-only actions and opens a confirmation for changes.
+Enable `dry-run` where available to preview the change.
+
+Use Actions for bulk editing, reports and grouping, filtering time entries by
+member, timer labels, project and task maintenance, customers, tags, members,
+project assignments, invitations, and account or organization settings.
+Results can be scrolled with the arrow keys. Esc returns to the form and then
+to the action list. In the dashboard and History, `D` reviews the selected
+entry deletion or discards a selected local timer after confirmation.
+
+The action list and form fields come from the bundled CLI. The built-in
+dashboard, History and weekly views remain shortcuts to commonly used tasks.
 
 ## Technical basis
 
