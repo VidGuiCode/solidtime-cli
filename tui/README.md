@@ -26,12 +26,22 @@ Linux on `x86_64` and `aarch64`. Install Node.js 20.10 or later and make sure
 `node` is on your PATH. Extract the archive for your platform, then run
 `./install.sh` from the extracted directory.
 
-The installer adds `solidtime-tui` to `~/.local/bin` and stores its files in
-`~/.local/lib/solidtime-tui`. Set `SOLIDTIME_TUI_PREFIX` to an absolute path
-to use a different prefix. The archive includes the CLI built from this
-repository, and both commands use the same account and timer files.
-If you already use `solidtime`, launch the TUI with your existing account.
-To set up an account, run `solidtime login` or `solidtime-tui --login`.
+Open the dashboard with:
+
+```sh
+solidtime dashboard
+```
+
+The archive includes the CLI built from this repository. The installer puts
+the `solidtime` and `solidtime-tui` commands in `~/.local/bin` and stores their
+files in `~/.local/lib/solidtime-tui`. It preserves an existing `solidtime`
+command at that location. If your shell finds an older CLI first, use the
+path printed by the installer or update your separately installed CLI.
+`solidtime-tui` is also available as a direct entry point.
+
+Both commands use the same saved account and timer files. To set up an
+account, run `solidtime login`. Set `SOLIDTIME_TUI_PREFIX` to an absolute
+path to use a different install prefix.
 
 The macOS binary uses an ad-hoc signature. You can also run from source.
 

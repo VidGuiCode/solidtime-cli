@@ -13,13 +13,7 @@ const terminalDriver = fileURLToPath(new URL("timer-terminal.py", import.meta.ur
 it("reads the CLI's local timer and stops it from the dashboard", async () => {
   const binary = process.env.SOLIDTIME_TUI_TEST_BIN;
   if (!binary) throw new Error("Set SOLIDTIME_TUI_TEST_BIN to the staged TUI executable.");
-  // The installer creates a symlink. Resolve it just like the application's backend lookup.
-  const bundledCli = path.join(
-    path.dirname(await fs.realpath(binary)),
-    ".backend",
-    "dist",
-    "cli.js",
-  );
+  const solidtime = path.join(path.dirname(binary), "solidtime");
 
   const server = new MockSolidtimeServer();
   const work = await fs.mkdtemp(path.join(os.tmpdir(), "solidtime-tui-test-"));
@@ -30,7 +24,9 @@ it("reads the CLI's local timer and stops it from the dashboard", async () => {
       if (key.startsWith("SOLIDTIME_")) delete env[key];
     }
     // Fail if the TUI falls back to a different CLI on PATH.
-    await fs.writeFile(path.join(work, "solidtime"), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
+    for (const command of ["solidtime", "solidtime-tui"]) {
+      await fs.writeFile(path.join(work, command), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
+    }
     Object.assign(env, {
       TERM: "xterm-256color",
       PATH: [work, path.dirname(process.execPath), env.PATH ?? ""].join(path.delimiter),
@@ -40,7 +36,7 @@ it("reads the CLI's local timer and stops it from the dashboard", async () => {
     });
 
     const cli = (args: string[]) =>
-      run(process.execPath, [bundledCli, "--no-interactive", ...args], { env, timeout: 10000 });
+      run(solidtime, ["--no-interactive", ...args], { env, timeout: 10000 });
 
     await cli(["login", "--url", server.baseUrl, "--token", MOCK_TOKEN]);
     const description = "CLI to TUI timer";
@@ -50,7 +46,10 @@ it("reads the CLI's local timer and stops it from the dashboard", async () => {
     const trackFile = path.join(work, "tracks", `${started.id}.json`);
     await expect(fs.stat(trackFile)).resolves.toBeDefined();
 
-    await run("python3", [terminalDriver, binary, description], { env, timeout: 20000 });
+    await run("python3", [terminalDriver, description, solidtime, "dashboard"], {
+      env,
+      timeout: 20000,
+    });
 
     const tracks = await cli(["track", "list", "--json"]);
     expect(JSON.parse(tracks.stdout)).toEqual([]);

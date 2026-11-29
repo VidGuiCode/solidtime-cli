@@ -13,6 +13,7 @@ destination=$(CDPATH='' cd -- "$1" && pwd -P)
 cd "$repo"
 # Compile in the bundle so stale files in the checkout's dist cannot ship.
 npm run build -- --outDir "$destination/dist"
+chmod +x "$destination/dist/cli.js"
 cp package.json package-lock.json LICENSE "$destination/"
 git rev-parse HEAD > "$destination/source-commit"
 

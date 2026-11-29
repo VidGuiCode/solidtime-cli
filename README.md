@@ -50,7 +50,7 @@ solidtime te stop <id>
 solidtime te list --start 2026-04-01T00:00:00Z --limit 10
 ```
 
-The optional [Solidtime TUI](tui/README.md) provides a terminal dashboard for macOS and Linux.
+The optional [Solidtime TUI](tui/README.md) provides a terminal dashboard for macOS and Linux. Once installed, open it with `solidtime dashboard`.
 
 ## Commands
 

@@ -7,7 +7,7 @@ fail() {
 }
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-[ -x "$root/solidtime-tui" ] && [ -f "$root/.backend/dist/cli.js" ] &&
+[ -x "$root/solidtime-tui" ] && [ -x "$root/.backend/dist/cli.js" ] &&
     [ -f "$root/VERSION" ] && [ -f "$root/PLATFORM" ] ||
     fail "Run install.sh from the extracted release."
 platform=$(cat "$root/PLATFORM")
@@ -71,7 +71,34 @@ else
     printf '%s\n' "Installed solidtime-tui $version at $launcher"
 fi
 
-case ":$PATH:" in
-    *":$prefix/bin:"*) printf '%s\n' "Run: solidtime-tui" ;;
-    *) printf '%s\n' "Add $prefix/bin to PATH, or run $launcher" ;;
+cli_launcher="$prefix/bin/solidtime"
+tui_link=$(readlink "$launcher")
+cli_link="${tui_link%/*}/.backend/dist/cli.js"
+existing_cli=$(readlink "$cli_launcher" 2>/dev/null || true)
+case "$existing_cli" in
+    ../lib/solidtime-tui/v*/.backend/dist/cli.js)
+        if [ "$existing_cli" != "$cli_link" ]; then
+            (
+                staging=$(mktemp -d "$prefix/bin/.solidtime.XXXXXX")
+                trap 'rm -rf -- "$staging"' EXIT
+                ln -s "$cli_link" "$staging/solidtime"
+                mv -f "$staging/solidtime" "$cli_launcher"
+            )
+        fi
+        ;;
+    *)
+        if [ ! -e "$cli_launcher" ] && [ ! -L "$cli_launcher" ]; then
+            ln -s "$cli_link" "$cli_launcher"
+        fi
+        ;;
 esac
+
+if [ "$(readlink "$cli_launcher" 2>/dev/null || true)" = "$cli_link" ]; then
+    if [ "$(command -v solidtime || true)" = "$cli_launcher" ]; then
+        printf '%s\n' "Run: solidtime dashboard"
+    else
+        printf 'Run: "%s" dashboard (or put %s first on PATH)\n' "$cli_launcher" "$prefix/bin"
+    fi
+else
+    printf 'The existing CLI at %s was kept. Use an updated CLI with solidtime dashboard, or run "%s".\n' "$cli_launcher" "$launcher"
+fi

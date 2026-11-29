@@ -12,11 +12,11 @@ import termios
 import time
 
 
-def stop_timer(binary, description):
+def stop_timer(description, *command):
     pid, terminal = pty.fork()
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 35, 120, 0, 0))
-        os.execv(binary, [binary])
+        os.execv(command[0], command)
 
     transcript = bytearray()
     position = 0

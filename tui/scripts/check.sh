@@ -16,5 +16,6 @@ target_dir=${CARGO_TARGET_DIR:-"$repo/tui/target"}
 cargo build --manifest-path tui/Cargo.toml --locked --target-dir "$target_dir"
 install -m 755 "$target_dir/debug/solidtime-tui" "$stage/solidtime-tui"
 tui/scripts/stage-backend.sh "$stage/.backend"
+ln -s .backend/dist/cli.js "$stage/solidtime"
 SOLIDTIME_TUI_TEST_BIN="$stage/solidtime-tui" \
     ./node_modules/.bin/vitest run --config tui/tests/vitest.config.ts
