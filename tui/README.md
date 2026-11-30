@@ -87,12 +87,17 @@ on PATH.
 | `A` | Switch accounts or organizations. Use `Tab` to switch lists and `Enter` to apply |
 | `P` | Browse projects and their tasks |
 | `V` | Open Reports |
+| `?` | Open the dashboard menu with Views, Time, and Workspace sections |
 | `:` | Find and run other Solidtime actions |
 | `Y` or `,` | Open Appearance settings |
 | `Ctrl+S` | Submit a form |
 | `R` on the main screen | Refresh data |
 | `Esc` | Close a form, picker, view, or confirmation |
 | `Q` | Quit from the main screen |
+
+The bottom bar keeps timer shortcuts together. Stop appears when a running
+timer is selected. Press `?` to browse the other dashboard shortcuts. Use
+`←` and `→` to change sections, `↑` and `↓` to select, and `Enter` to open.
 
 In a form, press `Tab` to move between fields. Press `Enter` to open a picker, then
 type to filter the choices. Press `Enter` to select a project or task, or to

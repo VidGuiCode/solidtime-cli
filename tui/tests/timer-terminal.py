@@ -74,12 +74,13 @@ class Screen:
 
 
 def drive_terminal(steps, *command):
+    rows, columns = map(int, os.environ.get("SOLIDTIME_TUI_TEST_SIZE", "35x120").split("x"))
     pid, terminal = pty.fork()
     if pid == 0:
-        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 35, 120, 0, 0))
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         os.execv(command[0], command)
 
-    screen = Screen()
+    screen = Screen(rows, columns)
     transcript = bytearray()
     position = 0
     deadline = time.monotonic() + 25

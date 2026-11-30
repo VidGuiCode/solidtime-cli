@@ -172,6 +172,16 @@ impl App {
             .and_then(|row| self.timers.get(row))
     }
 
+    pub fn selected_entry(&self) -> Option<&Entry> {
+        if self.panel != Panel::Recent || self.recent.error.is_some() {
+            return None;
+        }
+        self.recent
+            .rows
+            .selected()
+            .and_then(|row| self.recent.entries.get(row))
+    }
+
     pub fn refresh_interval(&self, team_visible: bool) -> Duration {
         if self.timers.is_empty() && !(team_visible && self.team.has_running()) {
             Duration::from_secs(60)

@@ -29,6 +29,7 @@ pub fn draw(
     dashboard: &mut Dashboard,
     working_color: Color,
     refresh_interval: Duration,
+    ready: bool,
 ) {
     let palette = app.theme.palette();
     let area = frame.area();
@@ -93,10 +94,10 @@ pub fn draw(
         frame,
         app,
         status,
-        keys,
         refresh_interval,
         layout.max_scroll() > 0,
     );
+    draw_dashboard_keys(frame, app, keys, ready);
 
     if app.confirmation.is_some() {
         draw_confirmation(frame, app);
@@ -383,8 +384,7 @@ fn format_duration(seconds: u64, separator: char) -> String {
 fn draw_status(
     frame: &mut Frame,
     app: &App,
-    status: Rect,
-    keys: Rect,
+    area: Rect,
     refresh_interval: Duration,
     scrollable: bool,
 ) {
@@ -394,178 +394,97 @@ fn draw_status(
         .as_ref()
         .or(app.recent.error.as_ref())
         .or(app.local_error.as_ref());
-    if let Some((message, failed)) = &app.notice {
-        frame.render_widget(
-            Paragraph::new(display_text(message)).style(Style::default().fg(if *failed {
-                palette.red
-            } else {
-                palette.green
-            })),
-            status,
-        );
+    let message = if let Some((message, failed)) = &app.notice {
+        Span::styled(
+            display_text(message),
+            Style::default().fg(if *failed { palette.red } else { palette.green }),
+        )
     } else if let Some(error) = error {
-        frame.render_widget(
-            Paragraph::new(display_text(error)).style(Style::default().fg(palette.amber)),
-            status,
-        );
+        Span::styled(display_text(error), Style::default().fg(palette.amber))
     } else if app.last_sync.is_some() {
-        frame.render_widget(
-            Paragraph::new(format!(
-                "Auto-refresh every {}s",
-                refresh_interval.as_secs()
-            ))
-            .style(Style::default().fg(palette.muted)),
-            status,
-        );
+        Span::raw(format!(
+            "Auto-refresh every {}s",
+            refresh_interval.as_secs()
+        ))
+    } else {
+        Span::raw("")
+    };
+    let available = usize::from(area.width).saturating_sub(message.width() + 2);
+    let mut navigation = key_line(palette, &[("↑↓", "Move"), ("Tab", "Pane")]);
+    if scrollable {
+        let scroll = key_line(palette, &[("Pg↑↓", "Scroll")]);
+        navigation.spans.push(Span::raw("  "));
+        navigation.spans.extend(scroll.spans.clone());
+        if navigation.width() > available {
+            navigation = scroll;
+        }
+    }
+    let muted = Style::default().fg(palette.muted);
+    frame.render_widget(Paragraph::new(Line::from(message)).style(muted), area);
+    if navigation.width() <= available {
+        let width = navigation.width() as u16;
+        let hints = Rect::new(area.right() - width, area.y, width, 1);
+        frame.render_widget(Paragraph::new(navigation).style(muted), hints);
+    }
+}
+
+fn key_line<'a>(palette: &Palette, hints: &[(&'a str, &str)]) -> Line<'a> {
+    let mut spans = Vec::new();
+    for (index, &(key, label)) in hints.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.extend([
+            Span::styled(key, bold(palette.text)),
+            Span::raw(format!(" {label}")),
+        ]);
+    }
+    Line::from(spans)
+}
+
+fn draw_dashboard_keys(frame: &mut Frame, app: &App, area: Rect, ready: bool) {
+    let palette = app.theme.palette();
+    let muted = Style::default().fg(palette.muted);
+    let width = usize::from(area.width);
+    let gap = 3;
+    let active = |color| bold(if ready { color } else { palette.muted });
+    let mut timing = Line::from(vec![
+        Span::styled("N", active(palette.accent)),
+        Span::raw(" New timer"),
+    ]);
+    if app.panel == Panel::Timers && app.selected_timer().is_some() {
+        timing.spans.extend([
+            Span::raw("  "),
+            Span::styled("S", active(palette.red)),
+            Span::raw(" Stop"),
+        ]);
+    }
+    let mut navigation = key_line(palette, &[(":", "Actions"), ("?", "Menu"), ("Q", "Quit")]);
+    if timing.width() + navigation.width() + gap > width {
+        navigation = key_line(palette, &[("?", "Menu"), ("Q", "Quit")]);
+    }
+    let available = width.saturating_sub(navigation.width() + gap);
+    let log = key_line(palette, &[("B", "Log time")]);
+    if timing.width() + 2 + log.width() <= available {
+        timing.spans.push(Span::raw("  "));
+        timing.spans.extend(log.spans);
+    }
+    if app.selected_entry().is_some() {
+        let details = key_line(palette, &[("Enter", "Details"), ("E", "Edit")]);
+        let divider = Span::styled("  │  ", Style::default().fg(palette.border));
+        if timing.width() + divider.width() + details.width() <= available {
+            timing.spans.push(divider);
+            timing.spans.extend(details.spans);
+        }
     }
 
-    let show_stop = app.panel == Panel::Timers && app.selected_timer().is_some() && !app.stopping;
-    if scrollable && keys.width < 77 {
-        let compact = keys.width < 54;
-        let mut hints = vec![
-            ("Pg↑↓", if compact { "" } else { "Scroll" }),
-            ("Tab", ""),
-            ("Y", "Settings"),
-            (":", if compact { "" } else { "Actions" }),
-        ];
-        if app.panel == Panel::Recent {
-            hints.extend([
-                ("←→", if compact { "" } else { "Pages" }),
-                ("/", if compact { "Find" } else { "Search" }),
-            ]);
-        } else {
-            hints.extend([
-                ("G", if compact { "" } else { "Activity" }),
-                ("T", if compact { "" } else { "Team" }),
-            ]);
-            if show_stop {
-                hints.push(("S", ""));
-            }
-        }
-        hints.push(("Q", ""));
-        shortcut_footer(palette, frame, keys, &hints);
-        return;
-    }
-    if keys.width < 54 && app.panel == Panel::Recent {
-        shortcut_footer(
-            palette,
-            frame,
-            keys,
-            &[
-                ("↑↓", ""),
-                ("Tab", ""),
-                ("←→", "Pages"),
-                ("/", "Search"),
-                ("Y", "Settings"),
-                (":", "Actions"),
-                ("R", ""),
-                ("Q", ""),
-            ],
-        );
-        return;
-    }
-    if keys.width < 65 {
-        let mut hints = vec![
-            Span::styled("↑↓ Tab ", bold(palette.text)),
-            Span::styled("G", bold(palette.text)),
-            Span::raw(" Activity  "),
-            Span::styled("T", bold(palette.text)),
-            Span::raw(" Team  "),
-            Span::styled("Y", bold(palette.text)),
-            Span::raw(if keys.width >= 43 {
-                " Settings  "
-            } else {
-                "  "
-            }),
-        ];
-        if show_stop {
-            hints.push(Span::styled("S  ", bold(palette.red)));
-        }
-        hints.push(Span::styled(":  R  Q", bold(palette.text)));
-        frame.render_widget(
-            Paragraph::new(Line::from(hints)).style(Style::default().fg(palette.muted)),
-            keys,
-        );
-        return;
-    }
-    let mut hints = vec![
-        Span::styled("↑↓", bold(palette.text)),
-        Span::raw(" Move "),
-        Span::styled("Tab", bold(palette.text)),
-        Span::raw(" Pane "),
-    ];
-    if scrollable {
-        hints.extend([
-            Span::styled("Pg↑↓", bold(palette.text)),
-            Span::raw(" Scroll "),
-        ]);
-    }
-    if show_stop {
-        hints.extend([Span::styled("S", bold(palette.red)), Span::raw(" Stop ")]);
-    }
-    if app.panel == Panel::Recent
-        || app
-            .selected_timer()
-            .is_some_and(|timer| timer.key.source == Source::Local)
-    {
-        hints.extend([
-            Span::styled("D", bold(palette.text)),
-            Span::raw(if app.panel == Panel::Recent {
-                " Delete "
-            } else {
-                " Discard "
-            }),
-        ]);
-    }
-    hints.extend([
-        Span::styled("R", bold(palette.text)),
-        Span::raw(" Sync "),
-        Span::styled("Q", bold(palette.text)),
-        Span::raw(" Quit "),
-        Span::styled("G", bold(palette.text)),
-        Span::raw(" Activity"),
-        Span::styled("  T", bold(palette.text)),
-        Span::raw(" Team"),
-        Span::styled("  Y", bold(palette.text)),
-        Span::raw(" Settings"),
-        Span::styled("  :", bold(palette.text)),
-        Span::raw(" Actions"),
-        Span::styled("  V", bold(palette.text)),
-        Span::raw(" Report"),
-    ]);
-    let hint_width = keys.width - if scrollable { 12 } else { 0 };
-    if hint_width >= 83 {
-        hints.extend([
-            Span::styled("  N", bold(palette.text)),
-            Span::raw(" New "),
-            Span::styled("B", bold(palette.text)),
-            Span::raw(" Log "),
-            Span::styled("W", bold(palette.text)),
-            Span::raw(" Week"),
-        ]);
-    }
-    if hint_width >= 121 {
-        hints.extend([
-            Span::styled("  H", bold(palette.text)),
-            Span::raw(" History "),
-            Span::styled("A", bold(palette.text)),
-            Span::raw(" Account "),
-            Span::styled("P", bold(palette.text)),
-            Span::raw(" Projects"),
-        ]);
-    }
-    if hint_width >= 137 && app.panel == Panel::Recent {
-        hints.extend([
-            Span::styled("  Enter", bold(palette.text)),
-            Span::raw(" Details "),
-            Span::styled("E", bold(palette.text)),
-            Span::raw(" Edit"),
-        ]);
-    }
-    frame.render_widget(
-        Paragraph::new(Line::from(hints)).style(Style::default().fg(palette.muted)),
-        keys,
-    );
+    frame
+        .buffer_mut()
+        .set_style(area, Style::default().bg(palette.surface));
+    let action_width = navigation.width() as u16;
+    let action_area = Rect::new(area.right() - action_width, area.y, action_width, 1);
+    frame.render_widget(Paragraph::new(timing).style(muted), area);
+    frame.render_widget(Paragraph::new(navigation).style(muted), action_area);
 }
 
 fn draw_confirmation(frame: &mut Frame, app: &App) {

@@ -19,11 +19,12 @@ const run = promisify(execFile);
 const terminalDriver = fileURLToPath(new URL("timer-terminal.py", import.meta.url));
 type RunText = Promise<{ stdout: string; stderr: string }>;
 type Step = { expect: string } | { absent: string } | { send: string };
+type TerminalSize = { rows: number; columns: number };
 
 async function withDashboard(
   scenario: (fixture: {
     cli: (args: string[]) => RunText;
-    terminal: (steps: Step[]) => RunText;
+    terminal: (steps: Step[], size?: TerminalSize) => RunText;
     server: MockSolidtimeServer;
     tracks: string;
     work: string;
@@ -75,9 +76,9 @@ globalThis.fetch = (input, options) => {
 
     const cli = (args: string[]) =>
       run(solidtime, ["--no-interactive", ...args], { env, timeout: 10000, encoding: "utf8" });
-    const terminal = (steps: Step[]) =>
+    const terminal = (steps: Step[], size?: TerminalSize) =>
       run("python3", [terminalDriver, JSON.stringify(steps), solidtime, "dashboard"], {
-        env,
+        env: size ? { ...env, SOLIDTIME_TUI_TEST_SIZE: `${size.rows}x${size.columns}` } : env,
         timeout: 30000,
         encoding: "utf8",
       });
@@ -564,6 +565,74 @@ it("reviews named History selections, then edits and deletes only those entries"
     ).toHaveLength(1);
   });
 }, 40000);
+
+it("separates timer controls from navigation and opens views from the dashboard menu", async () => {
+  await withDashboard(async ({ cli, terminal }) => {
+    await cli(["track", "start", "--description", "Dummy menu timer"]);
+    await terminal([
+      { expect: "Synced" },
+      { expect: "N New timer" },
+      { expect: "S Stop" },
+      { expect: "B Log time" },
+      { expect: ": Actions  ? Menu  Q Quit" },
+      { absent: "G Activity" },
+      { send: "?" },
+      { expect: "› History" },
+      { send: "\x1b[B\x1b[B\x1b[B" },
+      { expect: "› Reports" },
+      { send: "\r" },
+      { expect: "All dates · Grouped by Project" },
+      { send: "\x1b" },
+      { absent: "All dates · Grouped by Project" },
+      { send: "\t" },
+      { expect: "Enter Details" },
+      { absent: "S Stop" },
+      { send: "?" },
+      { expect: "› History" },
+      { send: "\x1b[C" },
+      { expect: "Delete entry" },
+      { absent: "Discard local timer" },
+      { send: "\t" },
+      { expect: "› Projects" },
+      { expect: "Command actions" },
+      { send: "?" },
+      { absent: "› Projects" },
+      { send: "q" },
+    ]);
+  });
+}, 35000);
+
+it("keeps the timer controls and menu usable at the minimum terminal size", async () => {
+  await withDashboard(async ({ cli, terminal, server }) => {
+    await cli(["track", "start", "--description", "Dummy compact timer"]);
+    await terminal(
+      [
+        { expect: "Synced" },
+        { expect: "N New timer" },
+        { expect: "S Stop" },
+        { expect: "? Menu  Q Quit" },
+        { absent: ": Actions" },
+        { send: "?" },
+        { expect: "› History" },
+        { send: "\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B" },
+        { expect: "› Team activity" },
+        { send: "\t" },
+        { expect: "› New timer" },
+        { send: "\x1b[B\x1b[B" },
+        { expect: "› Stop timer" },
+        { send: "\r" },
+        { expect: "Stop timer" },
+        { absent: "› Stop timer" },
+        { send: "\x1b" },
+        { absent: "Stop timer" },
+        { send: "q" },
+      ],
+      { rows: 12, columns: 37 },
+    );
+    const { requests } = await server.getState();
+    expect(requests.filter(({ method }) => method === "POST")).toEqual([]);
+  });
+}, 35000);
 
 it("keeps the date and group filters when a report row opens History", async () => {
   await withDashboard(async ({ cli, terminal, server }) => {

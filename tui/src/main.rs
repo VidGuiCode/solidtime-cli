@@ -8,6 +8,7 @@ mod dashboard;
 mod extra_backend;
 mod extra_ui;
 mod extras;
+mod menu;
 mod report_ui;
 mod reports;
 mod settings;
@@ -25,6 +26,7 @@ use chrono::Local;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use dashboard::{Dashboard, DashboardLayout, Section};
 use extras::{ExtraUpdate, ExtraView, Removal};
+use menu::Menu;
 use ratatui::layout::Rect;
 use settings::ThemePicker;
 use std::{
@@ -154,6 +156,7 @@ fn run(
     let mut dashboard = Dashboard::default();
     let mut work = Work::default();
     let mut settings: Option<ThemePicker> = None;
+    let mut menu: Option<Menu> = None;
     let animation_started = Instant::now();
     let mut last_refresh = None;
     let mut next_tick = animation_started;
@@ -433,6 +436,8 @@ fn run(
             redraw = true;
             next_tick = now + Duration::from_secs(1);
         }
+        let idle = !app.stopping && !work.loading;
+        let ready = idle && !app.refreshing;
         if redraw {
             let working_color =
                 team_ui::working_color(app.theme.palette(), now.duration_since(animation_started));
@@ -443,6 +448,7 @@ fn run(
                     &mut dashboard,
                     working_color,
                     refresh_interval,
+                    ready,
                 );
                 if let Some(offset) = work_ui::draw(frame, &app, &work, working_color) {
                     match work.view.as_mut() {
@@ -454,6 +460,9 @@ fn run(
                 }
                 if let Some(picker) = &settings {
                     settings::draw(frame, picker, app.theme);
+                }
+                if let Some(menu) = &mut menu {
+                    menu.draw(frame, &app, idle, ready);
                 }
             })?;
             redraw = false;
@@ -489,7 +498,7 @@ fn run(
             continue;
         }
         redraw = true;
-        let key = match event::read()? {
+        let mut key = match event::read()? {
             Event::Key(key) => key,
             Event::Resize(width, height) => {
                 size = ratatui::layout::Size::new(width, height);
@@ -579,10 +588,32 @@ fn run(
             }
             continue;
         }
-        if matches!(key.code, KeyCode::Char('g' | 'G' | 't' | 'T'))
+        if let Some(picker) = &mut menu {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Char('?'))
+                || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+            {
+                menu = None;
+                continue;
+            }
+            if !usable_size(terminal)? {
+                continue;
+            }
+            let Some(action) = picker.key(key, &app, idle, ready) else {
+                continue;
+            };
+            menu = None;
+            key.code = action;
+        } else if key.code == KeyCode::Char('?')
             && key.kind == KeyEventKind::Press
             && !app.stopping
-            && !work.loading
+            && usable_size(terminal)?
+        {
+            menu = Some(Menu::default());
+            continue;
+        }
+        if matches!(key.code, KeyCode::Char('g' | 'G' | 't' | 'T'))
+            && key.kind == KeyEventKind::Press
+            && idle
             && usable_size(terminal)?
         {
             work.view = Some(if matches!(key.code, KeyCode::Char('t' | 'T')) {
@@ -597,26 +628,14 @@ fn run(
         }
         if key.code == KeyCode::Char(':')
             && key.kind == KeyEventKind::Press
-            && !app.stopping
-            && !work.loading
+            && idle
             && usable_size(terminal)?
         {
             let request = work.open_commands();
             run_request(&mut work, &backend, &tx, request);
             continue;
         }
-        let ready = !app.refreshing && !app.stopping && !work.loading;
         if ready && key.kind == KeyEventKind::Press && usable_size(terminal)? {
-            let selected = || {
-                (app.panel == Panel::Recent && app.recent.error.is_none())
-                    .then(|| {
-                        app.recent
-                            .rows
-                            .selected()
-                            .and_then(|row| app.recent.entries.get(row))
-                    })
-                    .flatten()
-            };
             let request = match key.code {
                 KeyCode::Char('n' | 'N') => work.open_form(Mode::Timer, None),
                 KeyCode::Char('b' | 'B') => work.open_form(Mode::Backfill, None),
@@ -641,15 +660,18 @@ fn run(
                             .filter(|timer| timer.key.source == Source::Local)
                             .map(Removal::timer)
                     } else {
-                        selected().map(Removal::entry)
+                        app.selected_entry().map(Removal::entry)
                     };
                     if let Some(target) = target {
                         work.open_removal(target);
                     }
                     None
                 }
-                KeyCode::Enter => selected().and_then(|entry| work.open_details(entry.clone())),
-                KeyCode::Char('e' | 'E') => selected()
+                KeyCode::Enter => app
+                    .selected_entry()
+                    .and_then(|entry| work.open_details(entry.clone())),
+                KeyCode::Char('e' | 'E') => app
+                    .selected_entry()
                     .and_then(|entry| work.open_form(Mode::Edit(entry.clone()), Some(entry))),
                 _ => None,
             };
@@ -722,7 +744,7 @@ fn main() -> AppResult {
             return Ok(());
         }
         Some("-h" | "--help") => {
-            println!("solidtime-tui\n\nKeys: Tab switch pane, ↑/↓ select row, N new timer, S stop, R refresh, Q quit.\nPage Up and Page Down (or Ctrl+U and Ctrl+D) scroll the dashboard when needed.\nIn Recent entries, ←/→ changes pages. / opens the description search.\nEnter shows entry details, E edits an entry, B logs past time, W shows your week.\nG opens Activity, T opens Team Activity, H opens History, A opens Account, P opens Projects.\nY or , opens Appearance settings. Tab switches modes, arrows browse, Enter applies.\nUse --theme NAME to try a theme for one session. Available themes are {}.\nAfter S, E sets the timer end time.\nRun solidtime-tui --login to configure a Solidtime account.\nSet SOLIDTIME_TUI_CLI to use a specific compatible CLI.", Theme::names());
+            println!("solidtime-tui\n\nKeys: Tab switch pane, ↑/↓ select row, N new timer, S stop, R refresh, Q quit.\n? opens the dashboard menu. Use ←/→ to change sections and Enter to open.\nPage Up and Page Down (or Ctrl+U and Ctrl+D) scroll the dashboard when needed.\nIn Recent entries, ←/→ changes pages. / opens the description search.\nEnter shows entry details, E edits an entry, B logs past time, W shows your week.\nG opens Activity, T opens Team Activity, H opens History, A opens Account, P opens Projects.\nY or , opens Appearance settings. Tab switches modes, arrows browse, Enter applies.\nUse --theme NAME to try a theme for one session. Available themes are {}.\nAfter S, E sets the timer end time.\nRun solidtime-tui --login to configure a Solidtime account.\nSet SOLIDTIME_TUI_CLI to use a specific compatible CLI.", Theme::names());
             return Ok(());
         }
         Some("--login") => return Ok(Backend::locate()?.login()?),
