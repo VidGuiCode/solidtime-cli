@@ -71,6 +71,9 @@ jobs:
           - archive: linux-x86_64
             runner: ubuntu-24.04
             docker_platform: linux/amd64
+          - archive: windows-x86_64
+            runner: windows-2025
+            docker_platform: ""
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -96,11 +99,33 @@ jobs:
         env:
           DOCKER_PLATFORM: ${{ matrix.docker_platform }}
         run: ./tui/scripts/package-linux-container.sh "$DOCKER_PLATFORM" "$RUNNER_TEMP/tui-packages"
+      - uses: actions/setup-python@v6
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.12"
+      - name: Build the Windows x64 archive
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable x86_64-pc-windows-msvc
+          export RUSTUP_TOOLCHAIN=stable
+          ./tui/scripts/package-windows.sh "$(cygpath -u "$RUNNER_TEMP")/tui-packages"
       - name: Verify an installation from the archive
+        if: runner.os != 'Windows'
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           PLATFORM: ${{ matrix.archive }}
         run: ./tui/scripts/verify-package.sh "$RUNNER_TEMP/tui-packages/solidtime-tui-v$VERSION-$PLATFORM.tar.gz"
+      - name: Verify the Windows launcher and interactive timer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python -m pip install --only-binary=:all: pywinpty==3.0.3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tui/scripts/verify-windows-package.ps1 -Archive (Join-Path $env:RUNNER_TEMP "tui-packages/solidtime-tui-v${env:VERSION}-windows-x86_64.zip")
       - uses: actions/upload-artifact@v7
         with:
           name: tui-${{ matrix.archive }}
@@ -156,8 +181,8 @@ jobs:
           fi
 
           assets=()
-          for platform in macos-universal linux-aarch64 linux-x86_64; do
-            archive="solidtime-tui-v$VERSION-$platform.tar.gz"
+          for archive in "solidtime-tui-v$VERSION-"{macos-universal,linux-aarch64,linux-x86_64}.tar.gz \
+            "solidtime-tui-v$VERSION-windows-x86_64.zip"; do
             sha256sum -c "$archive.sha256"
             assets+=("$archive" "$archive.sha256")
           done

@@ -21,12 +21,12 @@ members in your active organization.
 
 ## Install an archive
 
-The TUI archives support Apple Silicon and Intel on macOS 12 or later, and
-Linux on `x86_64` and `aarch64`. Install Node.js 20.10 or later and make sure
+The TUI archives support Apple Silicon and Intel on macOS 12 or later,
+Linux on `x86_64` and `aarch64`, and Windows x64. Install Node.js 20.10 or later and make sure
 `node` is on your PATH. Look for **Solidtime Dashboard** in the repository's
 GitHub Releases. Each dashboard release has a tag such as `tui-v0.2.4` and
 an archive plus a SHA-256 checksum for each platform. Run `./install.sh`
-from the extracted archive.
+from the extracted archive on macOS or Linux.
 
 Open the dashboard with:
 
@@ -45,10 +45,25 @@ Both commands use the same saved account and timer files. To set up an
 account, run `solidtime login`. Set `SOLIDTIME_TUI_PREFIX` to an absolute
 path to use a different install prefix.
 
-To update the dashboard, run the installer from the new dashboard archive.
+On macOS and Linux, update the dashboard by running the installer from the
+new dashboard archive.
 `solidtime upgrade` follows the upstream CLI release channel.
 
 The macOS binary uses an ad-hoc signature. You can also run from source.
+
+### Windows
+
+Extract the portable Windows ZIP into a folder and open PowerShell in that
+folder. Start the dashboard with:
+
+```powershell
+.\solidtime.cmd dashboard
+```
+
+The ZIP includes the CLI. Add the extracted folder to your user PATH if you
+want to run `solidtime dashboard` from other folders. Windows resolves the
+first matching command on PATH. To update, extract the new ZIP and use its
+launcher. The CLI and dashboard use the same profile and timer files.
 
 ## Run from source
 
@@ -279,11 +294,27 @@ Both scripts build the CLI from the current checkout using its lockfile. The
 archive and SHA-256 checksum go to `tui/target/packages` by default. Pass an
 output directory as the first argument to write them elsewhere.
 
+### Build a Windows ZIP
+
+On Windows x64, install Git for Windows, the Visual Studio C++ build tools,
+Rust, Node.js with npm, and Python 3. Run these commands from Git Bash in the
+repository root:
+
+```sh
+npm ci
+rustup target add x86_64-pc-windows-msvc
+./tui/scripts/package-windows.sh
+```
+
+The ZIP and SHA-256 checksum go to `tui/target/packages` by default. To run
+the Windows package check, install `pywinpty==3.0.3` and run
+`tui/scripts/verify-windows-package.ps1` with the path to the ZIP.
+
 ### Release the dashboard
 
 Set the dashboard version in `tui/Cargo.toml` and `tui/Cargo.lock` and add
 a matching section to the [dashboard changelog](CHANGELOG.md). Run the
-**TUI Release** workflow manually to build and verify all three archives
+**TUI Release** workflow manually to build and verify all four archives
 and retrieve them as workflow artifacts. A push of the matching
 `tui-v<version>` tag publishes the checked archives and checksums as a
 dashboard release. The CLI release page's Latest link stays on the CLI
@@ -291,6 +322,7 @@ channel.
 
 The workflow installs the actual archives into temporary prefixes and
 drives the dashboard with the local mock server on Linux x86_64, Linux
-ARM64, Apple Silicon, and Intel macOS. To verify a package for your current
-platform from the checkout that produced it, use
+ARM64, Apple Silicon, and Intel macOS. On Windows x64 it checks the portable
+launcher and stops a dummy timer in a Windows pseudoconsole. To verify a
+macOS or Linux package from the checkout that produced it, use
 `./tui/scripts/verify-package.sh /path/to/archive.tar.gz`.

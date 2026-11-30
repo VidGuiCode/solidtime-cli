@@ -17,6 +17,7 @@ import {
 
 const run = promisify(execFile);
 const terminalDriver = fileURLToPath(new URL("timer-terminal.py", import.meta.url));
+const windows = process.platform === "win32";
 type RunText = Promise<{ stdout: string; stderr: string }>;
 type Step = { expect: string } | { absent: string } | { send: string };
 type TerminalSize = { rows: number; columns: number };
@@ -33,6 +34,9 @@ async function withDashboard(
   const binary = process.env.SOLIDTIME_TUI_TEST_BIN;
   if (!binary) throw new Error("Set SOLIDTIME_TUI_TEST_BIN to the staged TUI executable.");
   const solidtime = path.join(path.dirname(binary), "solidtime");
+  const [cliProgram, ...cliPrefix] = windows
+    ? [process.execPath, path.join(path.dirname(binary), ".backend", "dist", "cli.js")]
+    : [solidtime];
   const server = new MockSolidtimeServer();
   const work = await fs.mkdtemp(path.join(os.tmpdir(), "solidtime-tui-test-"));
   const tracks = path.join(work, "tracks");
@@ -40,8 +44,9 @@ async function withDashboard(
     await server.start();
     const env = { ...process.env };
     for (const key of Object.keys(env)) {
-      if (key.startsWith("SOLIDTIME_")) delete env[key];
+      if (key.toUpperCase().startsWith("SOLIDTIME_")) delete env[key];
     }
+    const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
     for (const command of ["solidtime", "solidtime-tui"]) {
       await fs.writeFile(path.join(work, command), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
     }
@@ -60,28 +65,40 @@ globalThis.fetch = (input, options) => {
 };`,
     );
     await fs.writeFile(
-      path.join(work, "npm"),
-      '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$HOME/npm-arguments"\n',
+      path.join(work, windows ? "npm.cmd" : "npm"),
+      windows
+        ? '@echo off\r\n>"%HOME%\\npm-arguments" echo %*\r\n'
+        : '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$HOME/npm-arguments"\n',
       { mode: 0o755 },
     );
     Object.assign(env, {
       HOME: work,
+      ...(windows ? { USERPROFILE: work, APPDATA: work, LOCALAPPDATA: work } : {}),
       TERM: "xterm-256color",
+      PYTHONIOENCODING: "utf-8",
       NODE_OPTIONS: `--import=${pathToFileURL(fetchGuard).href}`,
-      PATH: [work, path.dirname(process.execPath), env.PATH ?? ""].join(path.delimiter),
+      [pathKey]: [work, path.dirname(process.execPath), env[pathKey] ?? ""].join(path.delimiter),
       XDG_CONFIG_HOME: work,
       SOLIDTIME_CONFIG: path.join(work, "config.json"),
       SOLIDTIME_TRACK_DIR: tracks,
     });
 
     const cli = (args: string[]) =>
-      run(solidtime, ["--no-interactive", ...args], { env, timeout: 10000, encoding: "utf8" });
-    const terminal = (steps: Step[], size?: TerminalSize) =>
-      run("python3", [terminalDriver, JSON.stringify(steps), solidtime, "dashboard"], {
-        env: size ? { ...env, SOLIDTIME_TUI_TEST_SIZE: `${size.rows}x${size.columns}` } : env,
-        timeout: 30000,
+      run(cliProgram, [...cliPrefix, "--no-interactive", ...args], {
+        env,
+        timeout: 10000,
         encoding: "utf8",
       });
+    const terminal = (steps: Step[], size?: TerminalSize) =>
+      run(
+        windows ? "python" : "python3",
+        [terminalDriver, JSON.stringify(steps), cliProgram, ...cliPrefix, "dashboard"],
+        {
+          env: size ? { ...env, SOLIDTIME_TUI_TEST_SIZE: `${size.rows}x${size.columns}` } : env,
+          timeout: 30000,
+          encoding: "utf8",
+        },
+      );
 
     await cli(["login", "--url", server.baseUrl, "--token", MOCK_TOKEN]);
     await scenario({ cli, terminal, server, tracks, work });

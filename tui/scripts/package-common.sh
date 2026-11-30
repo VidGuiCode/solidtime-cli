@@ -8,7 +8,10 @@ populate_bundle() (
     shift 3
     stage=$(dirname -- "$bundle")
     mkdir -p "$bundle/licenses"
-    install -m 755 scripts/install.sh "$bundle/install.sh"
+    case "$platform" in
+        windows-*) cp scripts/solidtime.cmd "$bundle/" ;;
+        *) install -m 755 scripts/install.sh "$bundle/install.sh" ;;
+    esac
     cp README.md "$bundle/"
     printf '%s\n' "$version" > "$bundle/VERSION"
     printf '%s\n' "$platform" > "$bundle/PLATFORM"
@@ -20,7 +23,7 @@ populate_bundle() (
     for target do
         cargo metadata --locked --format-version 1 --filter-platform "$target" > "$stage/cargo-$target.json"
     done
-    python3 - "$bundle/licenses" "$stage"/cargo-*.json <<'PY'
+    "${PYTHON:-python3}" - "$bundle/licenses" "$stage"/cargo-*.json <<'PY'
 import json
 from pathlib import Path
 import shutil
@@ -59,8 +62,13 @@ archive_bundle() (
     name=$2
     out=$3
     cd "$stage"
-    archive="$name.tar.gz"
-    COPYFILE_DISABLE=1 tar -czf "$archive" "$name"
+    if [ "${4:-}" = zip ]; then
+        archive="$name.zip"
+        "${PYTHON:-python3}" -m zipfile -c "$archive" "$name"
+    else
+        archive="$name.tar.gz"
+        COPYFILE_DISABLE=1 tar -czf "$archive" "$name"
+    fi
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum "$archive" > "$archive.sha256"
     else

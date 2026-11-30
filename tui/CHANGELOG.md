@@ -3,8 +3,9 @@
 ## 0.2.4
 
 This is the first combined release of the Solidtime CLI and dashboard.
-Extract the archive for your platform, run `./install.sh`, and open the
-dashboard with `solidtime dashboard`.
+On macOS and Linux, extract the archive, run `./install.sh`, and open the
+dashboard with `solidtime dashboard`. On Windows x64, extract the portable
+ZIP and run `.\solidtime.cmd dashboard` from the extracted folder.
 
 - The footer groups timer controls on the left. Press `?` for the Views,
   Time, and Workspace menus.
@@ -17,5 +18,6 @@ dashboard with `solidtime dashboard`.
 - Projects and Accounts expose management actions for tasks, members,
   assignments, and invitations.
 
-To update the dashboard, run the installer from the new dashboard archive.
+To update the dashboard, run the installer from the new archive on macOS
+or Linux, or extract the new portable ZIP on Windows.
 `solidtime upgrade` continues to use the upstream CLI release channel.

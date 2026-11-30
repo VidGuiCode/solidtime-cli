@@ -2,18 +2,20 @@
 
 import codecs
 import errno
-import fcntl
 import json
 import os
-import pty
 import re
 import select
-import signal
-import struct
 import sys
-import termios
 import time
 import unicodedata
+
+if os.name != "nt":
+    import fcntl
+    import pty
+    import signal
+    import struct
+    import termios
 
 
 class Screen:
@@ -73,28 +75,81 @@ class Screen:
         return "\n".join("".join(row).rstrip() for row in self.grid)
 
 
-def drive_terminal(steps, *command):
-    rows, columns = map(int, os.environ.get("SOLIDTIME_TUI_TEST_SIZE", "35x120").split("x"))
-    pid, terminal = pty.fork()
-    if pid == 0:
-        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
-        os.execv(command[0], command)
+class PosixTerminal:
+    def __init__(self, command, rows, columns):
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+            os.execv(command[0], command)
 
-    screen = Screen(rows, columns)
-    transcript = bytearray()
-    position = 0
-    deadline = time.monotonic() + 25
-
-    def read_terminal():
+    def read(self, deadline):
         remaining = deadline - time.monotonic()
-        if remaining <= 0 or not select.select([terminal], [], [], remaining)[0]:
+        if remaining <= 0 or not select.select([self.fd], [], [], remaining)[0]:
             raise TimeoutError("Timed out waiting for the dashboard")
         try:
-            return os.read(terminal, 65536)
+            return os.read(self.fd, 65536)
         except OSError as error:
             if error.errno != errno.EIO:
                 raise
             return b""
+
+    def write(self, text):
+        os.write(self.fd, text.encode())
+
+    def wait(self):
+        _, status = os.waitpid(self.pid, 0)
+        self.pid = 0
+        return status
+
+    def close(self):
+        os.close(self.fd)
+        if self.pid:
+            try:
+                os.kill(self.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            os.waitpid(self.pid, 0)
+
+
+class WindowsTerminal:
+    def __init__(self, command, rows, columns):
+        from winpty import PtyProcess
+
+        self.process = PtyProcess.spawn(command, dimensions=(rows, columns))
+
+    def read(self, deadline):
+        while time.monotonic() < deadline:
+            remaining = deadline - time.monotonic()
+            if not select.select([self.process], [], [], min(0.1, remaining))[0]:
+                if not self.process.isalive():
+                    return b""
+                continue
+            try:
+                chunk = self.process.read(65536)
+            except EOFError:
+                return b""
+            if chunk:
+                return chunk.encode()
+        raise TimeoutError("Timed out waiting for the dashboard")
+
+    def write(self, text):
+        self.process.write(text)
+
+    def wait(self):
+        return self.process.wait()
+
+    def close(self):
+        self.process.close(force=True)
+
+
+def drive_terminal(steps, *command):
+    rows, columns = map(int, os.environ.get("SOLIDTIME_TUI_TEST_SIZE", "35x120").split("x"))
+    transport = WindowsTerminal if os.name == "nt" else PosixTerminal
+    terminal = transport(command, rows, columns)
+    screen = Screen(rows, columns)
+    transcript = bytearray()
+    position = 0
+    deadline = time.monotonic() + 25
 
     def expect(text):
         nonlocal position
@@ -104,7 +159,7 @@ def drive_terminal(steps, *command):
             return
         while (match := transcript.find(marker, position)) < 0:
             try:
-                chunk = read_terminal()
+                chunk = terminal.read(deadline)
             except TimeoutError as error:
                 raise TimeoutError(f"Timed out waiting for {text!r}") from error
             if not chunk:
@@ -119,7 +174,7 @@ def drive_terminal(steps, *command):
     def expect_absent(text):
         while text in screen.text():
             try:
-                chunk = read_terminal()
+                chunk = terminal.read(deadline)
             except TimeoutError as error:
                 raise TimeoutError(f"Timed out waiting for {text!r} to disappear") from error
             if not chunk:
@@ -134,29 +189,22 @@ def drive_terminal(steps, *command):
             elif "absent" in step:
                 expect_absent(step["absent"])
             else:
-                os.write(terminal, step["send"].encode())
+                terminal.write(step["send"])
                 if step["send"] == "\x1b":
                     # Keep Escape separate from the next key instead of sending Alt+key.
                     time.sleep(0.1)
 
-        while chunk := read_terminal():
+        while chunk := terminal.read(deadline):
             transcript.extend(chunk)
             screen.feed(chunk)
-        _, status = os.waitpid(pid, 0)
-        pid = 0
+        status = terminal.wait()
         if status != 0:
             raise RuntimeError(f"Dashboard exited with wait status {status}")
     except Exception:
         print(screen.text(), file=sys.stderr)
         raise
     finally:
-        os.close(terminal)
-        if pid:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            os.waitpid(pid, 0)
+        terminal.close()
 
 
 if __name__ == "__main__":
