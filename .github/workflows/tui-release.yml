@@ -1,0 +1,167 @@
+name: TUI Release
+
+on:
+  push:
+    tags: ["tui-v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tui-release-${{ github.ref }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      commit: ${{ steps.metadata.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Validate version and release notes
+        id: metadata
+        working-directory: tui
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a dashboard version in major.minor.patch form."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != "tui-v$version" ]]; then
+            echo "::error::The dashboard release tag must be tui-v$version."
+            exit 1
+          fi
+          node ../scripts/extract-release-notes.mjs "$version" > "$RUNNER_TEMP/release-notes.md"
+          printf 'version=%s\ncommit=%s\n' "$version" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - name: Test the bundled CLI using dummy data
+        run: |
+          test_home=$(mktemp -d)
+          trap 'rm -rf -- "$test_home"' EXIT
+          env -i PATH="$PATH" HOME="$test_home" TMPDIR="$test_home" CI=true npm test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tui-release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          overwrite: true
+
+  package:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - archive: macos-universal
+            runner: macos-15
+            docker_platform: ""
+          - archive: linux-aarch64
+            runner: ubuntu-24.04-arm
+            docker_platform: linux/arm64
+          - archive: linux-x86_64
+            runner: ubuntu-24.04
+            docker_platform: linux/amd64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the universal macOS archive
+        if: runner.os == 'macOS'
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup target add --toolchain stable aarch64-apple-darwin x86_64-apple-darwin
+          export RUSTUP_TOOLCHAIN=stable
+          cargo fmt --manifest-path tui/Cargo.toml --all --check
+          cargo clippy --manifest-path tui/Cargo.toml --locked --all-targets -- -D warnings
+          cargo test --manifest-path tui/Cargo.toml --locked
+          ./tui/scripts/package-macos.sh "$RUNNER_TEMP/tui-packages"
+      - name: Build the Linux archive
+        if: runner.os == 'Linux'
+        env:
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+        run: ./tui/scripts/package-linux-container.sh "$DOCKER_PLATFORM" "$RUNNER_TEMP/tui-packages"
+      - name: Verify an installation from the archive
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.archive }}
+        run: ./tui/scripts/verify-package.sh "$RUNNER_TEMP/tui-packages/solidtime-tui-v$VERSION-$PLATFORM.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tui-${{ matrix.archive }}
+          path: ${{ runner.temp }}/tui-packages/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  verify-intel:
+    needs: [prepare, package]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: tui-macos-universal
+          path: ${{ runner.temp }}/tui-packages
+      - name: Verify the same archive on Intel macOS
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: ./tui/scripts/verify-package.sh "$RUNNER_TEMP/tui-packages/solidtime-tui-v$VERSION-macos-universal.tar.gz"
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [prepare, package, verify-intel]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tui-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/tui-release
+      - name: Publish the dashboard archives
+        working-directory: ${{ runner.temp }}/tui-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$tag_commit" != "$COMMIT" ]]; then
+            echo "::error::The dashboard tag no longer points to the verified commit."
+            exit 1
+          fi
+
+          assets=()
+          for platform in macos-universal linux-aarch64 linux-x86_64; do
+            archive="solidtime-tui-v$VERSION-$platform.tar.gz"
+            sha256sum -c "$archive.sha256"
+            assets+=("$archive" "$archive.sha256")
+          done
+          test -s release-notes.md
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "Solidtime Dashboard $VERSION" --notes-file release-notes.md

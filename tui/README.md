@@ -23,8 +23,10 @@ members in your active organization.
 
 The TUI archives support Apple Silicon and Intel on macOS 12 or later, and
 Linux on `x86_64` and `aarch64`. Install Node.js 20.10 or later and make sure
-`node` is on your PATH. Extract the archive for your platform, then run
-`./install.sh` from the extracted directory.
+`node` is on your PATH. Look for **Solidtime Dashboard** in the repository's
+GitHub Releases. Each dashboard release has a tag such as `tui-v0.2.4` and
+an archive plus a SHA-256 checksum for each platform. Run `./install.sh`
+from the extracted archive.
 
 Open the dashboard with:
 
@@ -42,6 +44,9 @@ path printed by the installer or update your separately installed CLI.
 Both commands use the same saved account and timer files. To set up an
 account, run `solidtime login`. Set `SOLIDTIME_TUI_PREFIX` to an absolute
 path to use a different install prefix.
+
+To update the dashboard, run the installer from the new dashboard archive.
+`solidtime upgrade` follows the upstream CLI release channel.
 
 The macOS binary uses an ad-hoc signature. You can also run from source.
 
@@ -273,3 +278,19 @@ rustup target add "$(uname -m)-unknown-linux-musl"
 Both scripts build the CLI from the current checkout using its lockfile. The
 archive and SHA-256 checksum go to `tui/target/packages` by default. Pass an
 output directory as the first argument to write them elsewhere.
+
+### Release the dashboard
+
+Set the dashboard version in `tui/Cargo.toml` and `tui/Cargo.lock` and add
+a matching section to the [dashboard changelog](CHANGELOG.md). Run the
+**TUI Release** workflow manually to build and verify all three archives
+and retrieve them as workflow artifacts. A push of the matching
+`tui-v<version>` tag publishes the checked archives and checksums as a
+dashboard release. The CLI release page's Latest link stays on the CLI
+channel.
+
+The workflow installs the actual archives into temporary prefixes and
+drives the dashboard with the local mock server on Linux x86_64, Linux
+ARM64, Apple Silicon, and Intel macOS. To verify a package for your current
+platform from the checkout that produced it, use
+`./tui/scripts/verify-package.sh /path/to/archive.tar.gz`.
