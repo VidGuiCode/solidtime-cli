@@ -135,9 +135,11 @@ impl Backend {
             });
         }
 
-        let exe = env::current_exe()
-            .and_then(|path| path.canonicalize())
-            .map_err(|error| error.to_string())?;
+        let exe = env::current_exe().map_err(|error| error.to_string())?;
+        // Unix installs use a symlink. Windows archives run directly, and
+        // canonicalizing there produces a verbatim path for the Node CLI.
+        #[cfg(not(windows))]
+        let exe = exe.canonicalize().map_err(|error| error.to_string())?;
         let bundled = exe
             .ancestors()
             .skip(1)
@@ -160,11 +162,18 @@ impl Backend {
 
     fn validate(backend: Self) -> BackendResult<Self> {
         let output = backend.run(&["--help"])?;
+        if !output.status.success() {
+            let error = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "Solidtime CLI failed to show help ({}): {}",
+                output.status,
+                error.trim()
+            ));
+        }
         let help = String::from_utf8_lossy(&output.stdout);
-        if output.status.success()
-            && help
-                .lines()
-                .any(|line| line.trim_start().starts_with("time-entry"))
+        if help
+            .lines()
+            .any(|line| line.trim_start().starts_with("time-entry"))
             && help
                 .lines()
                 .any(|line| line.trim_start().starts_with("track "))
