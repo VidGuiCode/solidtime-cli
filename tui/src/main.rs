@@ -611,6 +611,12 @@ fn run(
             menu = Some(Menu::default());
             continue;
         }
+        if matches!(key.code, KeyCode::Char('u' | 'd'))
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
+            dashboard.page(&layout, key.code == KeyCode::Char('d'));
+            continue;
+        }
         if matches!(key.code, KeyCode::Char('g' | 'G' | 't' | 'T'))
             && key.kind == KeyEventKind::Press
             && idle
@@ -700,11 +706,6 @@ fn run(
             }
             KeyCode::PageUp | KeyCode::PageDown if layout.max_scroll() > 0 => {
                 dashboard.page(&layout, key.code == KeyCode::PageDown);
-            }
-            KeyCode::Char('u' | 'd')
-                if key.modifiers.contains(KeyModifiers::CONTROL) && layout.max_scroll() > 0 =>
-            {
-                dashboard.page(&layout, key.code == KeyCode::Char('d'));
             }
             KeyCode::PageUp => app.move_row(-5),
             KeyCode::PageDown => app.move_row(5),

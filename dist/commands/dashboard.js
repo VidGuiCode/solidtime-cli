@@ -17,8 +17,9 @@ export function createDashboardCommand(program) {
         }
         // In a combined installation, the binary sits beside the bundled .backend.
         const backend = new URL("../../", import.meta.url);
-        const bundled = fileURLToPath(new URL("../solidtime-tui", backend));
-        const executable = backend.pathname.endsWith("/.backend/") && existsSync(bundled) ? bundled : "solidtime-tui";
+        const executableName = process.platform === "win32" ? "solidtime-tui.exe" : "solidtime-tui";
+        const bundled = fileURLToPath(new URL(`../${executableName}`, backend));
+        const executable = backend.pathname.endsWith("/.backend/") && existsSync(bundled) ? bundled : executableName;
         const args = theme ? ["--theme", theme] : [];
         try {
             process.exitCode = await new Promise((resolve, reject) => {
