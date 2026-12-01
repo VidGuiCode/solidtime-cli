@@ -1,74 +1,99 @@
 # Solidtime TUI
 
-Solidtime TUI is a keyboard-driven Rust terminal app for time tracking on macOS
-and Linux. It shows server timers for the active organization, local timers
-from the CLI's timer store, and pages of up to 20 completed entries for the
-active member.
+[![License MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#license)
+[![Node.js 20.10+](https://img.shields.io/badge/Node.js-20.10%2B-green.svg)](https://nodejs.org/)
+[![Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
 
-Start a Solidtime timer or a local timer, stop a selected timer, or start a new
-timer from a previous entry. You can also edit completed entries, log past work,
-and view your own weekly totals by day and project. Browse older entries with
-search and filters, switch accounts or organizations, and manage project tasks.
+An optional terminal dashboard for [Solidtime](https://www.solidtime.io/). Track
+time, review entries, and manage projects from your keyboard. It uses the same
+Solidtime CLI profiles and local timers, and works with self-hosted instances
+and [Solidtime Cloud](https://app.solidtime.io).
 
-The dashboard shows Last 7 Days, a 13-week Activity Graph, and Team Activity
-between Running timers and Recent entries. The three cards appear side by side
-when the window is at least 108 columns wide and 27 rows tall. Otherwise, at 76
-columns or more, Last 7 Days and Activity Graph split the first row evenly and
-Team Activity fills the second row. Below 76 columns, all three cards stack at
-full width. Use `Page Up` and `Page Down` to scroll when needed. Press `G` to open
-Activity or `T` to browse current server timers and last completed entries for
-members in your active organization.
+[Install](#install) · [Quick start](#quick-start) · [Keyboard shortcuts](#keyboard-shortcuts) · [Development](#development)
 
-## Install an archive
+## Install
 
-The TUI archives support Apple Silicon and Intel on macOS 12 or later,
-Linux on `x86_64` and `aarch64`, and Windows x64. Install Node.js 20.10 or later and make sure
-`node` is on your PATH. Look for **Solidtime Dashboard** in the repository's
-GitHub Releases. Each dashboard release has a tag such as `tui-v0.2.4` and
-an archive plus a SHA-256 checksum for each platform. Run `./install.sh`
-from the extracted archive on macOS or Linux.
+Requires Node.js 20.10 or later on your PATH. In this repository’s GitHub
+Releases, look for **Solidtime Dashboard** and a `tui-v<version>` tag. Each
+archive includes the CLI and has a companion SHA-256 checksum.
 
-Open the dashboard with:
+| Platform | Supported systems | Archive suffix |
+| --- | --- | --- |
+| macOS | Apple Silicon and Intel, macOS 12 or later | `macos-universal.tar.gz` |
+| Linux | x86-64 | `linux-x86_64.tar.gz` |
+| Linux | ARM64 | `linux-aarch64.tar.gz` |
+| Windows | x64 | `windows-x86_64.zip` |
+
+### macOS and Linux
+
+Run the installer from a terminal in the extracted folder.
 
 ```sh
-solidtime dashboard
+./install.sh
 ```
 
-The archive includes the CLI built from this repository. The installer puts
-the `solidtime` and `solidtime-tui` commands in `~/.local/bin` and stores their
-files in `~/.local/lib/solidtime-tui`. It preserves an existing `solidtime`
-command at that location. If your shell finds an older CLI first, use the
-path printed by the installer or update your separately installed CLI.
-`solidtime-tui` is also available as a direct entry point.
-
-Both commands use the same saved account and timer files. To set up an
-account, run `solidtime login`. Set `SOLIDTIME_TUI_PREFIX` to an absolute
-path to use a different install prefix.
-
-On macOS and Linux, update the dashboard by running the installer from the
-new dashboard archive.
-`solidtime upgrade` follows the upstream CLI release channel.
-
-The macOS binary uses an ad-hoc signature. You can also run from source.
+By default, the installer places commands in `~/.local/bin` and package files
+in `~/.local/lib/solidtime-tui`. Set `SOLIDTIME_TUI_PREFIX` to an absolute path
+to choose another install location. The installer preserves a separately
+installed CLI. If an older CLI takes precedence on PATH, use the command
+printed by the installer. `solidtime-tui` also opens the
+dashboard directly. The macOS executable uses an ad-hoc signature.
 
 ### Windows
 
-Extract the portable Windows ZIP into a folder and open PowerShell in that
-folder. Start the dashboard with:
+Extract the portable ZIP and open PowerShell in the extracted folder. Use the
+launcher shown in [Quick start](#quick-start). To use `solidtime dashboard` from
+other folders, add the extracted folder to your user PATH. Windows uses the
+first matching command on PATH.
+
+### Update
+
+On macOS and Linux, run `./install.sh` from the new archive. On Windows,
+extract the new ZIP and use its launcher. The `solidtime upgrade` command
+follows the CLI’s own release channel.
+
+## Quick start
+
+If you already use the CLI, the dashboard shares your saved account and current
+organization. Run the login command once if you need to connect an account.
+
+**macOS and Linux**
+
+```sh
+solidtime login      # Only needed to connect an account
+solidtime dashboard
+```
+
+**Windows PowerShell**
 
 ```powershell
+.\solidtime.cmd login      # Only needed to connect an account
 .\solidtime.cmd dashboard
 ```
 
-The ZIP includes the CLI. Add the extracted folder to your user PATH if you
-want to run `solidtime dashboard` from other folders. Windows resolves the
-first matching command on PATH. To update, extract the new ZIP and use its
-launcher. The CLI and dashboard use the same profile and timer files.
+| To… | Press |
+| --- | --- |
+| Start a server or local timer | `N` |
+| Stop the selected timer | `S`, then `Enter` |
+| Log time for past work | `B` |
+| Search your time entries | `/` |
+| Open the menu | `?` |
+
+## What you can do
+
+- **Track time.** Start and stop server or local timers, restart work from a
+  previous entry, and set a custom stop time.
+- **Review your work.** Search and filter History, edit entries in bulk, and
+  review weekly totals and reports by project or task.
+- **See team activity.** View current server timers and last completed entries
+  for members, subject to your Solidtime permissions.
+- **Manage your workspace.** Switch accounts or organizations, work with
+  projects and tasks, or open Actions with `:` to find more CLI commands.
 
 ## Run from source
 
-Use Rust 1.88 or later with Cargo, and Node.js 20.10 or later with npm.
-From the repository root:
+On macOS or Linux, install stable Rust with Cargo and Node.js 20.10 or later
+with npm. Run the following from the repository root.
 
 ```sh
 npm ci
@@ -119,10 +144,20 @@ The bottom bar keeps timer shortcuts together. Stop appears when a running
 timer is selected. Press `?` to browse the other dashboard shortcuts. Use
 `←` and `→` to change sections, `↑` and `↓` to select, and `Enter` to open.
 
+## Workflows
+
+### Forms and custom stop times
+
 In a form, press `Tab` to move between fields. Press `Enter` to open a picker, then
 type to filter the choices. Press `Enter` to select a project or task, or to
 toggle a tag. For past entries, enter local times as `YYYY-MM-DD HH:MM` or use
 ISO 8601 timestamps with an offset.
+
+For a custom stop time, enter `HH:MM` for today, a local `YYYY-MM-DD HH:MM`
+date and time, or an ISO timestamp with an offset. The end must be after the
+timer started and at or before the current time.
+
+### History and bulk edits
 
 History fetches pages from the CLI and searches descriptions in the TUI. Press
 `L` to continue searching older pages. The filters accept an inclusive local
@@ -133,9 +168,7 @@ loaded pages, `B` to edit the marked entries, or `D` to review deletion. The
 review shows descriptions, durations and the total before any entries change.
 A new search, filter or reload clears the selection.
 
-For a custom stop time, enter `HH:MM` for today, a local `YYYY-MM-DD HH:MM`
-date and time, or an ISO timestamp with an offset. The end must be after the
-timer started and at or before the current time.
+### Accounts and projects
 
 An account or organization change also changes the active context in the
 Solidtime CLI. Sessions that use Solidtime environment overrides show account
@@ -148,6 +181,8 @@ Estimates accept values such as `90m` or `1h30m`. Press `M` in Projects
 to manage the selected project and its members. In project details, that menu
 also moves the selected task. Press `M` in Accounts to manage settings and
 invitations for the active organization.
+
+### Reports and weekly totals
 
 In Reports, use `F` to set the date range and `G` to switch between project
 and task grouping. Enter opens History with the same dates and selected group
@@ -180,22 +215,16 @@ entry deletion or discards a selected local timer after confirmation.
 The action list and form fields come from the bundled CLI. The built-in
 dashboard, History and weekly views remain shortcuts to commonly used tasks.
 
-## Technical basis
-
-The interface uses [Ratatui](https://ratatui.rs/) for rendering and Crossterm
-for keyboard input and terminal handling. Themes color the background, tables,
-charts, and dialogs. Screens such as My week, History, Projects, and Account
-open in front of the main view.
-
-### Themes
+## Appearance
 
 Press `Y` or `,` to open **Settings → Appearance**. Press `Tab` to switch
 between Dark and Light, use the arrow keys to browse the previews, or type
 to filter by name. `Enter` applies the preview and `Esc` cancels.
 
-The TUI remembers the last applied theme for each mode in
-`$XDG_CONFIG_HOME/solidtime-tui/theme` or `~/.config/solidtime-tui/theme`.
-To try a theme for one session, run `solidtime-tui --theme NAME`.
+With an absolute `XDG_CONFIG_HOME` or `HOME` set, the TUI remembers the last
+applied theme for each mode in `$XDG_CONFIG_HOME/solidtime-tui/theme` or
+`$HOME/.config/solidtime-tui/theme`. Try a theme for one session with
+`solidtime dashboard --theme NAME`.
 
 | Name | Mode | Palette |
 | --- | --- | --- |
@@ -213,11 +242,20 @@ To try a theme for one session, run `solidtime-tui --theme NAME`.
 | `sandstone` | Light | Warm cream with terracotta accents |
 | `matcha` | Light | Pale sage with olive green accents |
 
+## How it works
+
+The dashboard uses [Ratatui](https://ratatui.rs/) and Crossterm. The main view
+shows up to 20 completed entries per page in Recent entries. Last 7 Days, the
+13-week Activity Graph, and Team Activity appear side by side at 108 columns
+and 27 rows or larger. At 76 columns or more in smaller windows, the first two
+cards share a row and Team Activity gets its own. In narrower windows all three
+stack. The dashboard needs at least 37 columns and 12 rows.
+
 ### CLI backend
 
 The Rust app runs the Solidtime CLI in short-lived child processes and reads
 its JSON output. The CLI manages authentication, the active organization, API
-requests, and the files for local timers. For example:
+requests, and the files for local timers.
 
 | Action | CLI commands |
 | --- | --- |
@@ -262,14 +300,13 @@ Rust checks, stages the CLI from the checkout in the same layout as the release
 archive, and drives the dashboard in a pseudoterminal. The integration test
 uses a temporary account and timer store and the CLI suite's mock server.
 
-The CLI follows the `upstream/main` history. Keep TUI changes under `tui/`
-and run both suites when updating the integration branch from upstream. The
-TUI version comes from `tui/Cargo.toml`.
+Run both suites when changing how the CLI and dashboard work together. The
+dashboard version comes from `tui/Cargo.toml`.
 
 ### Build a macOS archive
 
 On macOS, install the Xcode command-line tools and Python 3. From the
-repository root:
+repository root.
 
 ```sh
 npm ci
@@ -282,7 +319,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 Run this on Linux for the architecture you want to package. Use a musl-capable
 linker and install Git, Node.js with npm, Python 3, and GNU binutils for
 `readelf`. Alpine Linux with Rust and the `build-base` package provides a
-native musl toolchain. From the repository root:
+native musl toolchain. From the repository root.
 
 ```sh
 npm ci
@@ -298,7 +335,7 @@ output directory as the first argument to write them elsewhere.
 
 On Windows x64, install Git for Windows, the Visual Studio C++ build tools,
 Rust, Node.js with npm, and Python 3. Run these commands from Git Bash in the
-repository root:
+repository root.
 
 ```sh
 npm ci
@@ -313,8 +350,8 @@ the Windows package check, install `pywinpty==3.0.3` and run
 ### Release the dashboard
 
 Set the dashboard version in `tui/Cargo.toml` and `tui/Cargo.lock` and add
-a matching section to the [dashboard changelog](CHANGELOG.md). Run the
-**TUI Release** workflow manually to build and verify all four archives
+a matching section to `tui/CHANGELOG.md`. Once the workflow is on the default
+branch, run **TUI Release** manually to build and verify all four archives
 and retrieve them as workflow artifacts. A push of the matching
 `tui-v<version>` tag publishes the checked archives and checksums as a
 dashboard release. The CLI release page's Latest link stays on the CLI
@@ -326,3 +363,8 @@ ARM64, Apple Silicon, and Intel macOS. On Windows x64 it checks the portable
 launcher and stops a dummy timer in a Windows pseudoconsole. To verify a
 macOS or Linux package from the checkout that produced it, use
 `./tui/scripts/verify-package.sh /path/to/archive.tar.gz`.
+
+## License
+
+MIT. See `LICENSE` at the repository root. Release archives include dependency
+licenses in `licenses/`.
