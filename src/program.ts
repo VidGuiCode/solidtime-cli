@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import pkg from "../package.json" with { type: "json" };
+import { createDashboardCommand } from "./commands/dashboard.js";
 import { createCompletionCommand } from "./commands/completion.js";
 import { createLoginCommand } from "./commands/login.js";
 import { createLogoutCommand } from "./commands/logout.js";
@@ -67,6 +68,7 @@ export function createProgram(): Command {
   program.addCommand(createCompletionCommand(program));
   program.addCommand(createAccountCommand());
   program.addCommand(createWhereCommand());
+  program.addCommand(createDashboardCommand(program));
   program.addCommand(createOrganizationCommand());
   program.addCommand(createDiscoverCommand());
   program.addCommand(createProjectCommand());

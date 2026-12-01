@@ -105,8 +105,8 @@ add a way to spot the next upstream change early.
   - Done when: the results are written down (commit message or CHANGELOG); the
     README overlap section is confirmed or corrected; `track` still posts
     overlapping finished entries.
-  - Status (2026-11-24): read-only smoke suite passed against `cylro`
-    (`10 passed`, `5 write scenarios skipped`); write checks pending a
+  - Status (2026-11-24): read-only smoke suite passed on the configured instance
+    (`10 passed`, `5 write scenarios skipped`). Write checks are pending a
     dedicated test account.
 
 - [x] **T-202 · Clear errors for the new server rejections** · S · errors

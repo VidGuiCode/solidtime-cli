@@ -57,7 +57,7 @@ export function createInvitationCommand(): Command {
           return;
         }
 
-        await client.post(`organizations/${org}/invitations`, body);
+        await client.postWithoutResponse(`organizations/${org}/invitations`, body);
 
         if (opts.json) {
           printJson({ success: true, action: "invitation.create", email: opts.email });
@@ -86,7 +86,7 @@ export function createInvitationCommand(): Command {
           return;
         }
 
-        await client.post(`organizations/${org}/invitations/${id}/resend`, {});
+        await client.postWithoutResponse(`organizations/${org}/invitations/${id}/resend`, {});
 
         if (opts.json) {
           printJson({ success: true, action: "resend", id });

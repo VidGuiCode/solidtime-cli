@@ -20,6 +20,8 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run build
+      - name: Check committed CLI build output
+        run: git diff --exit-code -- dist
       - run: npm run typecheck
       - run: npm test
       - run: node dist/cli.js --version
