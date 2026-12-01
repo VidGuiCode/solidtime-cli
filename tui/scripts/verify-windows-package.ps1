@@ -12,6 +12,8 @@ if ($archiveName -notmatch '^solidtime-tui-v(?<Version>\d+\.\d+\.\d+)-windows-x8
 }
 $version = $Matches.Version
 $checksum, $checksumName = (Get-Content -LiteralPath "$archivePath.sha256" -Raw).Trim() -split '\s+', 2
+# Git Bash can prefix the filename with the binary-mode marker from sha256sum.
+$checksumName = $checksumName -creplace '^\*', ''
 if ($checksumName -cne $archiveName -or (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash -ne $checksum) {
     throw 'The Windows dashboard archive checksum does not match.'
 }
