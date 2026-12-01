@@ -350,9 +350,10 @@ the Windows package check, install `pywinpty==3.0.3` and run
 ### Release the dashboard
 
 Set the dashboard version in `tui/Cargo.toml` and `tui/Cargo.lock` and add
-a matching section to `tui/CHANGELOG.md`. Once the workflow is on the default
-branch, run **TUI Release** manually to build and verify all four archives
-and retrieve them as workflow artifacts. A push of the matching
+a matching section to `tui/CHANGELOG.md`. **TUI Release** builds and verifies all
+four archives on pull requests to `main` and makes them available as workflow
+artifacts. You can also run the workflow manually once it is on the default
+branch. A push of the matching
 `tui-v<version>` tag publishes the checked archives and checksums as a
 dashboard release. The CLI release page's Latest link stays on the CLI
 channel.
