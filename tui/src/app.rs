@@ -1,6 +1,6 @@
 use crate::{
     activity::ActivityCache,
-    backend::{Entry, RecentCursor, RecentPage, Snapshot, Source, Timer},
+    backend::{Choice, Entry, RecentCursor, RecentPage, Snapshot, Source, Timer},
     extra_backend::ActiveContext,
     team::TeamActivity,
     theme::Theme,
@@ -86,7 +86,7 @@ pub struct App {
     pub recent: Recent,
     pub activity: ActivityCache,
     pub team: TeamActivity,
-    pub projects: HashMap<String, String>,
+    pub projects: HashMap<String, Choice>,
     pub context: ActiveContext,
     pub timer_rows: TableState,
     pub panel: Panel,

@@ -149,6 +149,7 @@ impl LookupTarget {
                         id: row.id,
                         name: row.email,
                         project_id: None,
+                        color: None,
                         is_archived: false,
                     })
                     .collect()
@@ -173,6 +174,7 @@ impl LookupTarget {
                             id: row.id,
                             name,
                             project_id: Some(id.clone()),
+                            color: None,
                             is_archived: false,
                         }
                     })

@@ -117,7 +117,7 @@ fn draw_rows(
                 row.entry
                     .project_id
                     .as_ref()
-                    .and_then(|id| app.projects.get(id).map(String::as_str))
+                    .and_then(|id| app.projects.get(id).map(|project| project.name.as_str()))
             })
             .unwrap_or("No description");
         Paragraph::new(Line::styled(

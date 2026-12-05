@@ -1,7 +1,7 @@
 use crate::{
     activity_ui,
     app::{display_text, App, Panel},
-    backend::Source,
+    backend::{Choice, Source},
     dashboard::{Dashboard, DashboardLayout, Section},
     team_ui,
     theme::Palette,
@@ -81,6 +81,9 @@ pub fn draw(
     }
     dashboard.paint(buffer, &layout, Section::Team, |buffer, area| {
         team_ui::draw_dashboard(buffer, area, app, working_color);
+    });
+    dashboard.paint(buffer, &layout, Section::Week, |buffer, area| {
+        activity_ui::draw_week_card(buffer, area, app);
     });
     dashboard.paint(buffer, &layout, Section::Recent, |buffer, area| {
         if layout.full_recent_page {
@@ -199,7 +202,9 @@ fn table_header<'a>(palette: &Palette, cells: Vec<&'a str>) -> Row<'a> {
 
 fn selection_style(palette: &Palette, focused: bool) -> Style {
     if focused {
-        bold(palette.text).bg(palette.highlight)
+        Style::default()
+            .bg(palette.highlight)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default()
     }
@@ -357,14 +362,41 @@ fn draw_recent(buffer: &mut Buffer, app: &mut App, area: Rect) {
 
 fn project_cell(app: &App, id: Option<&str>) -> Cell<'static> {
     let palette = app.theme.palette();
+    Cell::from(project_label(
+        palette,
+        id,
+        id.and_then(|id| app.projects.get(id)),
+    ))
+}
+
+pub(crate) fn project_label(
+    palette: &Palette,
+    id: Option<&str>,
+    project: Option<&Choice>,
+) -> Line<'static> {
     match id {
-        Some(id) => Cell::from(
-            app.projects
-                .get(id)
-                .map_or_else(|| "Unnamed project".to_owned(), |name| display_text(name)),
-        )
-        .style(Style::default().fg(palette.accent)),
-        None => Cell::from("—").style(Style::default().fg(palette.muted)),
+        Some(_) => Line::from(vec![
+            project_marker(
+                palette,
+                project.and_then(|project| project.color.as_deref()),
+            ),
+            Span::raw(project.map_or_else(
+                || "Unknown project".into(),
+                |project| display_text(&project.name),
+            )),
+        ]),
+        None => Line::styled("—", Style::default().fg(palette.muted)),
+    }
+}
+
+pub(crate) fn project_marker(palette: &Palette, color: Option<&str>) -> Span<'static> {
+    Span::styled("● ", Style::default().fg(project_color(palette, color)))
+}
+
+pub(crate) fn project_color(palette: &Palette, color: Option<&str>) -> Color {
+    match color.and_then(|color| color.parse().ok()) {
+        Some(color @ Color::Rgb(..)) => color,
+        _ => palette.muted,
     }
 }
 

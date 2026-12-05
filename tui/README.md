@@ -189,9 +189,13 @@ and task grouping. Enter opens History with the same dates and selected group
 across the organization. Esc returns to the report. Changes to entries in
 the drilldown are reflected in the report when you return.
 
-My week includes completed entries for the active member. It puts each entry's
-duration on the local calendar day when the entry started. When you change an
-existing entry's tags, the CLI requires at least one tag in the replacement list.
+The dashboard's This week panel shows spent time and a project breakdown using
+the colors saved in Solidtime. Press `W` for the full breakdown and to browse
+other weeks. The totals cover completed entries for the active member. Each
+entry counts toward the local calendar day on which it started.
+
+When you change an existing entry's tags, the CLI requires at least one tag in
+the replacement list.
 
 ## Actions
 

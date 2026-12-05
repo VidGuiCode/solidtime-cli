@@ -219,10 +219,7 @@ fn run(
                     match result {
                         Ok(directory) => {
                             app.projects.extend(
-                                directory
-                                    .projects
-                                    .iter()
-                                    .map(|p| (p.id.clone(), p.name.clone())),
+                                directory.projects.iter().map(|p| (p.id.clone(), p.clone())),
                             );
                             work.directory = Some(directory);
                             work.directory_error = None;
@@ -391,7 +388,8 @@ fn run(
             let show_activity = matches!(work.view, Some(View::Activity { .. }))
                 || (work.view.is_none()
                     && (layout.visible(Section::Days, dashboard.scroll)
-                        || layout.visible(Section::Graph, dashboard.scroll)));
+                        || layout.visible(Section::Graph, dashboard.scroll)
+                        || layout.visible(Section::Week, dashboard.scroll)));
             if visible_team_scroll.is_some()
                 && app.team.due(refresh_interval)
                 && !app.activity.loading

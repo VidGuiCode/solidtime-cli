@@ -1,6 +1,6 @@
 use crate::activity::Activity;
 use crate::extra_backend::ActiveContext;
-use crate::work::{plain_text, Draft, Mode, Week};
+use crate::work::{local_midnight, plain_text, Draft, Mode, Week};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
@@ -78,6 +78,7 @@ pub struct Choice {
     pub id: String,
     pub name: String,
     pub project_id: Option<String>,
+    pub color: Option<String>,
     #[serde(default)]
     pub is_archived: bool,
 }
@@ -93,7 +94,7 @@ pub struct Snapshot {
     pub server: BackendResult<Vec<Timer>>,
     pub local: BackendResult<Vec<Timer>>,
     pub recent: BackendResult<RecentPage>,
-    pub projects: Option<BackendResult<HashMap<String, String>>>,
+    pub projects: Option<BackendResult<HashMap<String, Choice>>>,
     pub context: Option<ActiveContext>,
 }
 
@@ -288,7 +289,7 @@ impl Backend {
         let projects = load_projects.then(|| {
             let projects: Vec<Choice> =
                 self.json(&["--no-interactive", "project", "list", "--json"])?;
-            Ok(projects.into_iter().map(|p| (p.id, p.name)).collect())
+            Ok(projects.into_iter().map(|p| (p.id.clone(), p)).collect())
         });
         Snapshot {
             server,
@@ -414,8 +415,9 @@ impl Backend {
     }
 
     pub fn week(&self, start: NaiveDate) -> BackendResult<Week> {
-        let mut week = Week::new(start)?;
-        self.visit_personal_entries(week.bounds[0], week.bounds[7], 100, |entry| week.add(entry))?;
+        let mut week = Week::new(start);
+        let (from, to) = (local_midnight(start)?, local_midnight(week.end())?);
+        self.visit_personal_entries(from, to, 100, |entry| week.add(entry))?;
         Ok(week)
     }
 

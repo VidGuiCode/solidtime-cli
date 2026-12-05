@@ -38,6 +38,7 @@ pub struct Accounts {
 pub struct Project {
     pub id: String,
     pub name: String,
+    pub color: Option<String>,
     #[serde(default)]
     pub spent_time: u64,
     pub estimated_time: Option<u64>,

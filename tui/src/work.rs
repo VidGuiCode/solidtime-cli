@@ -453,44 +453,58 @@ pub fn tag_names(directory: Option<&Directory>, ids: &[String]) -> String {
 }
 
 pub struct Week {
-    pub bounds: [DateTime<Utc>; 8],
+    pub start: NaiveDate,
     pub days: [u64; 7],
     pub projects: HashMap<Option<String>, u64>,
 }
 
 impl Week {
-    pub fn new(start: NaiveDate) -> BackendResult<Self> {
-        let mut bounds = [DateTime::<Utc>::UNIX_EPOCH; 8];
-        for (i, bound) in bounds.iter_mut().enumerate() {
-            *bound = Local
-                .from_local_datetime(&(start + Days::new(i as u64)).and_hms_opt(0, 0, 0).unwrap())
-                .earliest()
-                .ok_or_else(|| "Could not determine the start of a local day.".to_owned())?
-                .with_timezone(&Utc);
-        }
-        Ok(Self {
-            bounds,
+    pub fn containing(date: NaiveDate) -> Self {
+        Self::new(date - Days::new(date.weekday().num_days_from_monday().into()))
+    }
+
+    pub fn new(start: NaiveDate) -> Self {
+        Self {
+            start,
             days: [0; 7],
             projects: HashMap::new(),
-        })
+        }
+    }
+
+    pub fn end(&self) -> NaiveDate {
+        self.start + Days::new(7)
+    }
+
+    pub fn total(&self) -> u64 {
+        self.days.iter().copied().fold(0, u64::saturating_add)
     }
 
     pub fn add(&mut self, entry: &Entry) {
         if entry.end.is_none() {
             return;
         }
-        if let Some(day) = self
-            .bounds
-            .windows(2)
-            .position(|bounds| bounds[0] <= entry.start && entry.start < bounds[1])
+        let date = entry.start.with_timezone(&Local).date_naive();
+        let offset = (date - self.start).num_days();
+        if let Some(day) = usize::try_from(offset)
+            .ok()
+            .and_then(|i| self.days.get_mut(i))
         {
             let seconds = entry.duration();
-            self.days[day] += seconds;
+            *day = day.saturating_add(seconds);
             if seconds > 0 {
-                *self.projects.entry(entry.project_id.clone()).or_default() += seconds;
+                let project = self.projects.entry(entry.project_id.clone()).or_default();
+                *project = project.saturating_add(seconds);
             }
         }
     }
+}
+
+pub(crate) fn local_midnight(date: NaiveDate) -> BackendResult<DateTime<Utc>> {
+    Local
+        .from_local_datetime(&date.and_time(chrono::NaiveTime::MIN))
+        .earliest()
+        .map(|time| time.with_timezone(&Utc))
+        .ok_or_else(|| "Could not determine the start of a local day.".to_owned())
 }
 
 pub enum View {
@@ -547,8 +561,7 @@ impl Work {
 
     pub fn open_week(&mut self) -> Request {
         let today = Local::now().date_naive();
-        let monday = today - Days::new(today.weekday().num_days_from_monday().into());
-        self.set_week(monday)
+        self.set_week(Week::containing(today).start)
     }
 
     pub fn open_history(&mut self) -> Request {
@@ -835,7 +848,9 @@ impl Work {
                     }
                     KeyCode::Up => *scroll = scroll.saturating_sub(1),
                     KeyCode::Down => {
-                        let max = data.as_ref().map_or(0, |week| 8 + week.projects.len());
+                        let max = data
+                            .as_ref()
+                            .map_or(0, |week| 8 + week.projects.len().max(1));
                         *scroll = (*scroll + 1).min(max);
                     }
                     _ => {}
@@ -853,12 +868,13 @@ mod tests {
     #[test]
     fn week_counts_completed_entries_on_their_local_start_day() {
         let day = NaiveDate::from_ymd_opt(2026, 11, 23).unwrap();
-        let mut week = Week::new(day).unwrap();
+        let mut week = Week::new(day);
+        let next_day = local_midnight(day + Days::new(1)).unwrap();
         let hour = chrono::TimeDelta::hours(1);
         let mut entry: Entry = serde_json::from_value(serde_json::json!({
             "id": "entry-a",
-            "start": week.bounds[1] - hour,
-            "end": week.bounds[1] + hour,
+            "start": next_day - hour,
+            "end": next_day + hour,
             "project_id": "project-a",
         }))
         .unwrap();

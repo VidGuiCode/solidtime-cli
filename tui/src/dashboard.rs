@@ -15,6 +15,7 @@ pub enum Section {
     Days,
     Graph,
     Team,
+    Week,
     Recent,
 }
 
@@ -22,7 +23,7 @@ pub enum Section {
 pub struct DashboardLayout {
     pub viewport: Rect,
     pub full_recent_page: bool,
-    sections: [Rect; 5],
+    sections: [Rect; 6],
 }
 
 impl DashboardLayout {
@@ -42,7 +43,7 @@ impl DashboardLayout {
         let top = timers.bottom();
         let chart_row = panel(top, CARD_HEIGHT);
         let single_row = area.width >= 108 && area.height >= 27;
-        let [days, graph, team] = if single_row {
+        let [days, graph, mut team] = if single_row {
             Layout::horizontal([
                 Constraint::Percentage(32),
                 Constraint::Percentage(37),
@@ -61,20 +62,36 @@ impl DashboardLayout {
             ]
         };
         let full_recent_page = !single_row;
-        let recent_top = team.bottom();
+        let mut week = panel(team.bottom(), CARD_HEIGHT);
+        let mut recent_top = week.bottom();
+        if single_row {
+            recent_top = team.bottom();
+        } else if area.width >= 76 {
+            [team, week] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(team);
+            recent_top = team.bottom();
+        }
         let recent_min = if full_recent_page {
             (app.recent.entries.len() as u16 + 3).max(4)
         } else {
             4
         };
-        let recent = panel(
+        let mut recent = panel(
             recent_top,
             viewport.height.saturating_sub(recent_top).max(recent_min),
         );
+        if single_row {
+            let [entries, summary] =
+                Layout::horizontal([Constraint::Min(0), Constraint::Length(42)]).areas(recent);
+            recent = entries;
+            week = Rect {
+                height: summary.height.max(CARD_HEIGHT),
+                ..summary
+            };
+        }
         Self {
             viewport,
             full_recent_page,
-            sections: [timers, days, graph, team, recent],
+            sections: [timers, days, graph, team, week, recent],
         }
     }
 
@@ -85,6 +102,7 @@ impl DashboardLayout {
     pub fn max_scroll(&self) -> u16 {
         self.section(Section::Recent)
             .bottom()
+            .max(self.section(Section::Week).bottom())
             .saturating_sub(self.viewport.height)
     }
 

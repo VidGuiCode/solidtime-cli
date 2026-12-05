@@ -315,7 +315,7 @@ fn draw_details(
         .project_id
         .as_ref()
         .and_then(|id| app.projects.get(id))
-        .map(String::as_str)
+        .map(|project| project.name.as_str())
         .unwrap_or_else(|| {
             choice_name(
                 directory.map(|d| d.projects.as_slice()),
@@ -397,7 +397,7 @@ fn draw_week(
     );
     let header = week.map_or_else(
         || range.clone(),
-        |week| format!("{range}   ·   {} logged", duration(week.days.iter().sum())),
+        |week| format!("{range}   ·   Spent time {}", duration(week.total())),
     );
     frame.render_widget(
         Paragraph::new(Line::styled(header, bold(palette.accent))).wrap(Wrap { trim: true }),
@@ -409,7 +409,8 @@ fn draw_week(
         let bar_width = usize::from(view.width.saturating_sub(23).min(26));
         for (idx, seconds) in week.days.iter().copied().enumerate() {
             let day = start + Days::new(idx as u64);
-            let bar_len = (seconds * bar_width as u64).div_ceil(max) as usize;
+            let bar_len =
+                (u128::from(seconds) * bar_width as u128).div_ceil(u128::from(max)) as usize;
             lines.push(Line::from(vec![
                 Span::styled(
                     format!("{}  ", day.format("%a %d")),
@@ -421,29 +422,23 @@ fn draw_week(
         }
         lines.push(Line::default());
         lines.push(Line::styled("By project", bold(palette.text)));
-        let mut projects: Vec<_> = week.projects.iter().collect();
-        projects.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-        if projects.is_empty() {
-            lines.push(Line::raw("No completed entries this week."));
-        }
-        for (id, seconds) in projects {
-            let name = id.as_ref().map_or("No project", |id| {
-                app.projects
-                    .get(id)
-                    .map_or("Unnamed project", String::as_str)
-            });
-            lines.push(Line::raw(format!(
-                "{}  {}",
-                duration(*seconds),
-                display_text(name)
-            )));
-        }
+        lines.extend(crate::activity_ui::project_chart(
+            app,
+            week,
+            view.width,
+            usize::MAX,
+        ));
     } else if let Some(error) = error {
         lines.push(Line::styled(error, bold(palette.red)));
     } else {
         lines.push(Line::raw("Loading completed entries…"));
     }
-    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let paragraph = Paragraph::new(lines);
+    let paragraph = if week.is_some() {
+        paragraph
+    } else {
+        paragraph.wrap(Wrap { trim: false })
+    };
     let offset = scroll.min(
         paragraph
             .line_count(view.width)

@@ -656,6 +656,56 @@ it("keeps the timer controls and menu usable at the minimum terminal size", asyn
   });
 }, 35000);
 
+it("shows the current week's project breakdown in the dashboard and My week", async () => {
+  await withDashboard(async ({ cli, terminal }) => {
+    const start = new Date();
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    start.setHours(8, 0, 0, 0);
+    for (const [description, minutes, project] of [
+      ["Weekly project entry", 90, PROJ_B],
+      ["Weekly unassigned entry", 30, null],
+    ] as const) {
+      await cli([
+        "te",
+        "create",
+        "--description",
+        description,
+        "--start",
+        start.toISOString(),
+        "--end",
+        new Date(start.getTime() + minutes * 60_000).toISOString(),
+        ...(project ? ["--project", project] : []),
+      ]);
+    }
+    await terminal(
+      [
+        { expect: "This week" },
+        { expect: "Spent time  02:00:00" },
+        { expect: "No project" },
+        { send: "w" },
+        { expect: "Spent time 02:00:00" },
+        { expect: "By project" },
+        { expect: "Website Redesign" },
+        { expect: "No project" },
+        { send: "\x1b" },
+        { send: "q" },
+      ],
+      { rows: 33, columns: 84 },
+    );
+    await terminal(
+      [
+        { expect: "Synced" },
+        { send: "\x04" },
+        { expect: "This week" },
+        { expect: "Spent time  02:00:00" },
+        { expect: "No project" },
+        { send: "q" },
+      ],
+      { rows: 26, columns: 37 },
+    );
+  });
+}, 35000);
+
 it("keeps the date and group filters when a report row opens History", async () => {
   await withDashboard(async ({ cli, terminal, server }) => {
     await createBooking(cli, "Report drilldown in period", 15, PROJ_B, TASK_1);
@@ -718,7 +768,7 @@ it("moves the selected project task using a named destination picker", async () 
     await terminal([
       { expect: "Synced" },
       { send: "p" },
-      { expect: "› Client & Sons" },
+      { expect: "› ● Client & Sons" },
       { send: "\x1b[B\r" },
       { expect: "Project & tasks" },
       { expect: "Implement feature X" },
@@ -763,7 +813,7 @@ it("manages memberships and invitations from their project and account screens",
     await terminal([
       { expect: "Synced" },
       { send: "p" },
-      { expect: "› Client & Sons" },
+      { expect: "› ● Client & Sons" },
       { send: "\x1b[Bm" },
       { expect: "Manage Website Redesign" },
       { expect: "Add project member" },

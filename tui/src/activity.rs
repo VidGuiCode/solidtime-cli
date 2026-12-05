@@ -1,5 +1,8 @@
-use crate::backend::{BackendResult, Entry};
-use chrono::{DateTime, Datelike, Days, Local, NaiveDate, TimeZone, Utc};
+use crate::{
+    backend::{BackendResult, Entry},
+    work::{local_midnight, Week},
+};
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Utc};
 use std::time::{Duration, Instant};
 
 pub const WEEKS: usize = 13;
@@ -8,6 +11,7 @@ const CACHE_INTERVAL: Duration = Duration::from_secs(300);
 
 pub struct Activity {
     pub today: NaiveDate,
+    pub week: Week,
     days: [u64; DAYS],
 }
 
@@ -15,6 +19,7 @@ impl Activity {
     pub fn new(today: NaiveDate) -> Self {
         Self {
             today,
+            week: Week::containing(today),
             days: [0; DAYS],
         }
     }
@@ -25,16 +30,9 @@ impl Activity {
     }
 
     pub fn bounds(&self) -> BackendResult<(DateTime<Utc>, DateTime<Utc>)> {
-        let midnight = |date: NaiveDate| {
-            Local
-                .from_local_datetime(&date.and_time(chrono::NaiveTime::MIN))
-                .earliest()
-                .map(|time| time.with_timezone(&Utc))
-                .ok_or_else(|| "Could not determine the start of a local day.".to_owned())
-        };
         Ok((
-            midnight(Self::start(self.today))?,
-            midnight(self.today + Days::new(1))?,
+            local_midnight(Self::start(self.today))?,
+            local_midnight(self.week.end())?,
         ))
     }
 
@@ -48,6 +46,7 @@ impl Activity {
     }
 
     pub fn add(&mut self, entry: &Entry) {
+        self.week.add(entry);
         if entry.end.is_none() {
             return;
         }
@@ -98,6 +97,7 @@ impl ActivityCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     #[test]
     fn monday_starts_the_last_column_and_keeps_the_previous_six_days() {
@@ -133,5 +133,7 @@ mod tests {
         }
         assert_eq!(graph.day(yesterday), Some(7200));
         assert_eq!(graph.day(today), Some(0));
+        assert_eq!(graph.week.total(), 7200);
+        assert_eq!(graph.week.projects.get(&None), Some(&7200));
     }
 }
