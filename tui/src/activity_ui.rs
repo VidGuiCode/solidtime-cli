@@ -2,13 +2,14 @@ use crate::{
     activity::{Activity, ActivityCache, WEEKS},
     app::{display_text, App},
     theme::Palette,
-    ui::{bold, duration, overlay, panel, shortcut_footer},
+    ui::{bold, duration, overlay, panel, project_color, shortcut_footer},
+    work::Week,
 };
 use chrono::{Datelike, Days, Local, NaiveDate};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::Style,
+    style::{Color, Style},
     symbols::block,
     text::{Line, Span},
     widgets::{Paragraph, Widget, Wrap},
@@ -31,6 +32,89 @@ pub fn draw_dashboard_card(buffer: &mut Buffer, area: Rect, app: &App, graph: bo
     let palette = app.theme.palette();
     let data = current_data(&app.activity, Local::now().date_naive());
     draw_card(palette, buffer, area, &app.activity, data, None, graph);
+}
+
+pub fn draw_week_card(buffer: &mut Buffer, area: Rect, app: &App) {
+    let palette = app.theme.palette();
+    let cache = &app.activity;
+    let block = panel(palette, &sync_title("This week", cache), false);
+    let inner = block.inner(area);
+    block.render(area, buffer);
+    let Some(data) = current_data(cache, Local::now().date_naive()) else {
+        draw_activity_status(palette, buffer, inner, cache);
+        return;
+    };
+
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("Spent time  ", Style::default().fg(palette.muted)),
+            Span::styled(duration(data.week.total()), bold(palette.text)),
+        ]),
+        Line::default(),
+    ];
+    let limit = usize::from(inner.height.saturating_sub(3));
+    lines.extend(project_chart(app, &data.week, inner.width, limit));
+    Paragraph::new(lines).render(inner, buffer);
+    Paragraph::new(Line::styled(
+        "W  My week",
+        Style::default().fg(palette.muted),
+    ))
+    .render(
+        Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
+        buffer,
+    );
+}
+
+pub(crate) fn project_chart(
+    app: &App,
+    week: &Week,
+    width: u16,
+    limit: usize,
+) -> Vec<Line<'static>> {
+    let palette = app.theme.palette();
+    if week.projects.is_empty() {
+        return vec![Line::styled(
+            "No completed time this week.",
+            Style::default().fg(palette.muted),
+        )];
+    }
+    let mut projects: Vec<_> = week.projects.iter().collect();
+    projects.sort_unstable_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let other = if projects.len() > limit {
+        projects
+            .drain(limit.saturating_sub(1)..)
+            .fold(0_u64, |sum, (_, seconds)| sum.saturating_add(*seconds))
+    } else {
+        0
+    };
+    let total = week.total();
+    let time_width = duration(total).len();
+    let bar_width = (usize::from(width).saturating_sub(time_width + 4) / 3).min(22);
+    let row = |name, color, seconds| {
+        let [fill, track] = time_bar(palette, bar_width, seconds, total, color);
+        Line::from(vec![
+            Span::raw(format!("{:>time_width$}  ", duration(seconds))),
+            fill,
+            track,
+            Span::raw(format!("  {name}")),
+        ])
+    };
+    projects
+        .into_iter()
+        .map(|(id, seconds)| match id {
+            None => row("No project".into(), palette.muted, *seconds),
+            Some(id) => {
+                let project = app.projects.get(id);
+                let name = project.map_or_else(
+                    || "Unknown project".into(),
+                    |project| display_text(&project.name),
+                );
+                let color = project_color(palette, project.and_then(|p| p.color.as_deref()));
+                row(name, color, *seconds)
+            }
+        })
+        .chain((other > 0).then(|| row("Other entries".into(), palette.muted, other)))
+        .collect()
 }
 
 pub fn draw_overlay(
@@ -99,6 +183,10 @@ fn card_title(cache: &ActivityCache, graph: bool) -> String {
     } else {
         "Last 7 Days"
     };
+    sync_title(title, cache)
+}
+
+fn sync_title(title: &str, cache: &ActivityCache) -> String {
     match (&cache.error, cache.loading) {
         (_, true) => format!("{title} · Syncing"),
         (Some(_), false) => format!("{title} · Sync issue"),
@@ -138,16 +226,45 @@ fn draw_content(
             draw_days(palette, buffer, inner, data);
         }
     } else {
-        let (message, color) = if let Some(error) = &cache.error {
-            (display_text(error), palette.amber)
-        } else {
-            ("Loading activity…".into(), palette.muted)
-        };
-        Paragraph::new(message)
-            .style(Style::default().fg(color))
-            .wrap(Wrap { trim: true })
-            .render(inner, buffer);
+        draw_activity_status(palette, buffer, inner, cache);
     }
+}
+
+fn draw_activity_status(palette: &Palette, buffer: &mut Buffer, area: Rect, cache: &ActivityCache) {
+    let (message, color) = if let Some(error) = &cache.error {
+        (display_text(error), palette.amber)
+    } else {
+        ("Loading activity…".into(), palette.muted)
+    };
+    Paragraph::new(message)
+        .style(Style::default().fg(color))
+        .wrap(Wrap { trim: true })
+        .render(area, buffer);
+}
+
+fn time_bar(
+    palette: &Palette,
+    width: usize,
+    seconds: u64,
+    scale: u64,
+    color: Color,
+) -> [Span<'static>; 2] {
+    let eighths = (u128::from(seconds.min(scale)) * width as u128 * 8)
+        .div_ceil(u128::from(scale.max(1))) as usize;
+    [
+        Span::styled(
+            format!(
+                "{}{}",
+                block::FULL.repeat(eighths / 8),
+                BAR_TAILS[eighths % 8]
+            ),
+            Style::default().fg(color).bg(palette.chart_track),
+        ),
+        Span::styled(
+            " ".repeat(width - eighths.div_ceil(8)),
+            Style::default().bg(palette.chart_track),
+        ),
+    ]
 }
 
 fn draw_days(palette: &Palette, buffer: &mut Buffer, area: Rect, data: &Activity) {
@@ -182,14 +299,13 @@ fn draw_days(palette: &Palette, buffer: &mut Buffer, area: Rect, data: &Activity
             1 => "Yesterday".into(),
             _ => date.format("%a %d %b").to_string(),
         };
-        let eighths = (u128::from(seconds) * bar_width as u128 * 8)
-            .div_ceil(u128::from(scale_hours) * u128::from(HOURS)) as usize;
-        let bar = format!(
-            "{}{}",
-            block::FULL.repeat(eighths / 8),
-            BAR_TAILS[eighths % 8]
+        let [fill, track] = time_bar(
+            palette,
+            bar_width,
+            seconds,
+            scale_hours.saturating_mul(HOURS),
+            palette.accent,
         );
-        let filled = eighths.div_ceil(8);
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{label:<12}"),
@@ -199,14 +315,8 @@ fn draw_days(palette: &Palette, buffer: &mut Buffer, area: Rect, data: &Activity
                     Style::default().fg(palette.muted)
                 },
             ),
-            Span::styled(
-                bar,
-                Style::default().fg(palette.accent).bg(palette.chart_track),
-            ),
-            Span::styled(
-                " ".repeat(bar_width - filled),
-                Style::default().bg(palette.chart_track),
-            ),
+            fill,
+            track,
             Span::styled(
                 format!("  {:>time_width$}", duration(seconds)),
                 if seconds > 0 {
@@ -319,4 +429,43 @@ fn draw_graph(
         lines.push(Line::from(legend).centered());
     }
     Paragraph::new(lines).render(area, buffer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{backend::Choice, theme::Theme};
+
+    #[test]
+    fn project_chart_uses_saved_colors_and_preserves_totals_when_rows_are_grouped() {
+        let project: Choice = serde_json::from_value(serde_json::json!({
+            "id": "p1",
+            "name": "Design",
+            "color": "#0088bb"
+        }))
+        .unwrap();
+        let mut app = App::new(Theme::Default);
+        app.projects.insert(project.id.clone(), project);
+        let mut week = Week::containing(Local::now().date_naive());
+        week.days[0] = 3600;
+        week.projects = [
+            (Some("p1".into()), 2700),
+            (Some("p2".into()), 600),
+            (None, 300),
+        ]
+        .into();
+
+        let compact = project_chart(&app, &week, 33, 2);
+        assert_eq!(compact.len(), 2);
+        assert_eq!(compact[0].spans[1].style.fg, Some(Color::Rgb(0, 136, 187)));
+        assert_eq!(compact[0].spans[0].content.trim(), "00:45:00");
+        assert_eq!(compact[1].spans[0].content.trim(), "00:15:00");
+        assert_eq!(compact[1].spans[3].content.trim(), "Other entries");
+        assert!(compact[0].width() <= 33 && compact[1].width() <= 33);
+
+        let full = project_chart(&app, &week, 80, usize::MAX);
+        assert_eq!(full.len(), 3);
+        assert_eq!(full[2].spans[3].content.trim(), "No project");
+        assert_eq!(full[2].spans[1].style.fg, Some(app.theme.palette().muted));
+    }
 }

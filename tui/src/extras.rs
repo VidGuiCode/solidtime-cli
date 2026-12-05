@@ -885,6 +885,7 @@ mod tests {
                 project: Project {
                     id: "project".into(),
                     name: "Demo project".into(),
+                    color: None,
                     is_archived: false,
                     spent_time: 0,
                     estimated_time: None,

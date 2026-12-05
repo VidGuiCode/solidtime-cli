@@ -1,8 +1,9 @@
 use crate::{
     app::display_text,
+    backend::Choice,
     extras::{AccountView, ExtraView, FilterForm, History, Projects, StopAt, FILTER_FIELDS},
     theme::Palette,
-    ui::{bold, duration, overlay, panel, shortcut_footer},
+    ui::{bold, duration, overlay, panel, project_label, project_marker, shortcut_footer},
     work::{Work, DATE_INPUT},
     work_ui::edit_line,
 };
@@ -19,7 +20,7 @@ use std::collections::HashMap;
 pub fn draw(
     palette: &Palette,
     frame: &mut Frame,
-    names: &HashMap<String, String>,
+    projects_by_id: &HashMap<String, Choice>,
     work: &Work,
     view: &ExtraView,
 ) {
@@ -94,7 +95,7 @@ pub fn draw(
         }
         ExtraView::History(history) => match history.form.as_ref() {
             Some(form) => filters(palette, frame, area, form),
-            None => history_screen(palette, frame, area, names, history, work.loading),
+            None => history_screen(palette, frame, area, projects_by_id, history, work.loading),
         },
         ExtraView::Account(view) => account(palette, frame, area, view, work),
         ExtraView::Projects(view) if view.status_confirmation.is_some() => {
@@ -109,7 +110,7 @@ fn history_screen(
     palette: &Palette,
     frame: &mut Frame,
     area: Rect,
-    names: &HashMap<String, String>,
+    projects_by_id: &HashMap<String, Choice>,
     history: &History,
     loading: bool,
 ) {
@@ -229,12 +230,12 @@ fn history_screen(
                 )),
             ];
             if show_project {
-                let project = entry.project_id.as_ref().map_or("—", |id| {
-                    names.get(id).map_or("Unknown project", String::as_str)
-                });
-                cells.push(
-                    Cell::from(display_text(project)).style(Style::default().fg(palette.accent)),
-                );
+                let id = entry.project_id.as_deref();
+                cells.push(Cell::from(project_label(
+                    palette,
+                    id,
+                    id.and_then(|id| projects_by_id.get(id)),
+                )));
             }
             cells.push(Cell::from(
                 Line::raw(duration(entry.duration())).right_aligned(),
@@ -627,15 +628,15 @@ fn projects(palette: &Palette, frame: &mut Frame, area: Rect, view: &Projects, w
             .take(visible)
             .map(|(idx, project)| {
                 Row::new([
-                    Cell::from(format!(
-                        "{} {}",
-                        if idx == view.project_selection {
-                            "›"
+                    Cell::from(Line::from(vec![
+                        Span::raw(if idx == view.project_selection {
+                            "› "
                         } else {
-                            " "
-                        },
-                        display_text(&project.name)
-                    )),
+                            "  "
+                        }),
+                        project_marker(palette, project.color.as_deref()),
+                        Span::raw(display_text(&project.name)),
+                    ])),
                     Cell::from(if project.is_archived { "Archived" } else { "" })
                         .style(Style::default().fg(palette.muted)),
                     Cell::from(Line::raw(duration(project.spent_time)).right_aligned()),
